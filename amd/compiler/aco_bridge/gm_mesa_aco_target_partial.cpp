@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "gm_mesa_aco_internal.h"
+#include "../gm_partial_threadgroup.h"
 
 using namespace gm::aco_detail;
 
@@ -152,8 +153,34 @@ gm_mesa_cleanup_air_nir(nir_shader *nir)
             nir_var_function_temp | nir_var_shader_temp, nullptr);
 }
 
-bool
-gm_mesa_is_partition_oblivious(const nir_shader *nir)
+/* num_workgroups * workgroup_size is the grid size in threads, however it is split. */
+static bool
+only_forms_grid_size(nir_intrinsic_instr *intr)
+{
+   const nir_intrinsic_op other = intr->intrinsic == nir_intrinsic_load_num_workgroups
+                                     ? nir_intrinsic_load_workgroup_size
+                                     : nir_intrinsic_load_num_workgroups;
+   nir_foreach_use_including_if (src, &intr->def) {
+      if (nir_src_is_if(src) || nir_src_use_instr(src)->type != nir_instr_type_alu)
+         return false;
+      nir_alu_instr *mul = nir_instr_as_alu(nir_src_use_instr(src));
+      if (mul->op != nir_op_imul)
+         return false;
+      const unsigned self = &mul->src[0].src == src ? 0 : 1;
+      nir_instr *peer = nir_def_instr(mul->src[1 - self].src.ssa);
+      if (peer->type != nir_instr_type_intrinsic ||
+          nir_instr_as_intrinsic(peer)->intrinsic != other)
+         return false;
+      for (unsigned c = 0; c < mul->def.num_components; c++) {
+         if (mul->src[0].swizzle[c] != mul->src[1].swizzle[c])
+            return false;
+      }
+   }
+   return true;
+}
+
+static bool
+is_partition_oblivious(const nir_shader *nir, bool allow_grid_size)
 {
    if (!nir || nir->info.stage != MESA_SHADER_COMPUTE)
       return false;
@@ -171,12 +198,16 @@ gm_mesa_is_partition_oblivious(const nir_shader *nir)
          nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
-            switch (nir_instr_as_intrinsic(instr)->intrinsic) {
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            switch (intr->intrinsic) {
+            case nir_intrinsic_load_workgroup_size:
+            case nir_intrinsic_load_num_workgroups:
+               if (allow_grid_size && only_forms_grid_size(intr))
+                  break;
+               return false;
             case nir_intrinsic_load_local_invocation_id:
             case nir_intrinsic_load_local_invocation_index:
             case nir_intrinsic_load_workgroup_id:
-            case nir_intrinsic_load_workgroup_size:
-            case nir_intrinsic_load_num_workgroups:
             case nir_intrinsic_barrier:
             case nir_intrinsic_load_shared:
             case nir_intrinsic_store_shared:
@@ -231,6 +262,31 @@ gm_mesa_is_partition_oblivious(const nir_shader *nir)
 }
 
 bool
+gm_mesa_is_partition_oblivious(const nir_shader *nir)
+{
+   return is_partition_oblivious(nir, false);
+}
+
+bool
+gm_mesa_allows_other_threadgroup_size(const nir_shader *nir)
+{
+   if (!is_partition_oblivious(nir, true) || nir->info.workgroup_size_variable ||
+       nir->info.derivative_group != DERIVATIVE_GROUP_NONE)
+      return false;
+   nir_foreach_function_impl (impl, nir) {
+      if (impl != nir_shader_get_entrypoint((nir_shader *)nir))
+         return false;
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type == nir_instr_type_call)
+               return false;
+         }
+      }
+   }
+   return true;
+}
+
+bool
 gm_mesa_lower_partial_threadgroups(nir_shader *nir,
                                    const struct ac_shader_args *args,
                                    struct ac_arg stage_table_va_arg,
@@ -253,17 +309,8 @@ gm_mesa_lower_partial_threadgroups(nir_shader *nir,
    }
 
    const bool oblivious = !force_partition_observing && gm_mesa_is_partition_oblivious(nir);
-   const uint64_t wg_total =
-       static_cast<uint64_t>(nir->info.workgroup_size[0]) *
-       static_cast<uint64_t>(nir->info.workgroup_size[1]) *
-       static_cast<uint64_t>(nir->info.workgroup_size[2]);
-   const bool has_nd_wg =
-       !nir->info.workgroup_size_variable &&
-       nir->info.workgroup_size[0] > 0 && wg_total >= 32u &&
-       (nir->info.workgroup_size[1] > 1 || nir->info.workgroup_size[2] > 1);
-   const char *force_1d_env = std::getenv("GARNET_PARTIAL_TG_1D_TILES");
-   const bool force_1d_tiles = force_1d_env && std::strcmp(force_1d_env, "1") == 0;
-   const bool keep_nd_shape = oblivious && has_nd_wg && !force_1d_tiles;
+   const bool keep_nd_shape = oblivious && !nir->info.workgroup_size_variable &&
+                              gm_partial_tg_keeps_shape(nir->info.workgroup_size);
    const bool use_grid_tiles = oblivious && !keep_nd_shape;
    if (out_uses_grid_tiles)
       *out_uses_grid_tiles = use_grid_tiles;
@@ -281,8 +328,8 @@ gm_mesa_lower_partial_threadgroups(nir_shader *nir,
 
    if (keep_nd_shape) {
       /*
-       * Partition-oblivious 2D/3D compute kernel: preserve the caller's exact
-       * 2D/3D workgroup shape (retaining SW_64KB_2D texture/L0 tile locality)
+       * Partition-oblivious compute kernel with full waves: preserve the caller's
+       * exact workgroup shape (retaining SW_64KB_2D texture/L0 tile locality)
        * and guard execution with a single hardware global_invocation_id bounds
        * check (zero 32-bit udiv/umod reconstruction).
        */

@@ -2,6 +2,7 @@
 // Copyright (c) 2026, UniXNU contributors
 // Adapted for Garnet Metal Compiler (AMD GFX12 native AIR frontend)
 #include "gm_air_to_nir_internal.h"
+#include "../gm_partial_threadgroup.h"
 
 namespace gm::air {
 #ifdef GM_AIR_HAS_MESA
@@ -360,6 +361,9 @@ GmAirNirOutput AirToNirLowerer::run() {
                     if (!partition_oblivious) break;
                 }
             }
+            /* Same rule as gm_mesa_lower_partial_threadgroups(), which does the rewrite. */
+            partition_oblivious = partition_oblivious &&
+                                  !gm_partial_tg_keeps_shape(b_.shader->info.workgroup_size);
             meta_.uses_grid_tiles = partition_oblivious;
             meta_.has_partial_tg_guard = true;
             meta_.uses_grid_size = true;
@@ -379,10 +383,6 @@ GmAirNirOutput AirToNirLowerer::run() {
                 meta_.bindings.push_back(vb);
             }
             if (partition_oblivious) {
-                b_.shader->info.workgroup_size[0] = 256u;
-                b_.shader->info.workgroup_size[1] = 1u;
-                b_.shader->info.workgroup_size[2] = 1u;
-                b_.shader->info.workgroup_size_variable = false;
                 meta_.local_size[0] = 256u;
                 meta_.local_size[1] = 1u;
                 meta_.local_size[2] = 1u;

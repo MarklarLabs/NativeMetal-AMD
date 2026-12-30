@@ -243,6 +243,9 @@ struct gm_aco_compiled_shader {
    bool uses_grid_tiles = false;
    bool has_partial_tg_guard = false;
    bool folded_indirect_grid = false;
+   /* The shader cannot tell how its threads are split into threadgroups, so the runtime
+    * may dispatch the same threads with another threadgroup size. */
+   bool partition_oblivious = false;
    uint32_t lowered_workgroup_size[3] = {0, 0, 0};
    /* GFX12 LDS allocation size in 512-byte hardware blocks after rounding raw
     * ACO LDS bytes up to the 1 KiB GFX10.3+/GFX12 allocation granularity. */
@@ -350,13 +353,21 @@ void gm_mesa_unroll_private_array_loops(nir_shader *nir);
 /*
  * Analyze whether a compute NIR shader is partition-oblivious (no shared memory,
  * no barriers, no subgroup/quad ops, no local/workgroup-id or workgroup-size
- * dependence) so ragged dispatches can run on fixed [256,1,1] grid tiles.
+ * dependence) so ragged dispatches do not have to follow the caller's threadgroups.
  */
 bool gm_mesa_is_partition_oblivious(const nir_shader *nir);
 
 /*
+ * Like gm_mesa_is_partition_oblivious(), for changing the threadgroup size of any dispatch,
+ * not only ragged ones: also accepts num_workgroups * workgroup_size, which is the size of
+ * the grid in threads, and rejects shaders that still call other functions.
+ */
+bool gm_mesa_allows_other_threadgroup_size(const nir_shader *nir);
+
+/*
  * Single-variant software partial_threadgroups lowering (never hardware PARTIAL_TG_EN):
- * - Partition-oblivious (*out_uses_grid_tiles = true): sets [256,1,1] workgroup,
+ * - Partition-oblivious with a size that does not fill waves, see
+ *   gm_partial_tg_keeps_shape() (*out_uses_grid_tiles = true): sets [256,1,1] workgroup,
  *   reconstructs 3D (gx,gy,gz) from dispatch_grid_dims in Stage Binding Table
  *   (offset 400), and early-returns out-of-grid threads.
  * - Partition-observing (*out_uses_grid_tiles = false): preserves nominal workgroup

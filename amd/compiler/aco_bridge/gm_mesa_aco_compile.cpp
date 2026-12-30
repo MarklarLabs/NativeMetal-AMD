@@ -1838,6 +1838,7 @@ gm_mesa_compile_compute_nir_gfx12(nir_shader *nir,
 
    gm_mesa_cleanup_air_nir(nir);
    promote_shared_barriers_for_device_rw(nir);
+   const bool partition_oblivious = gm_mesa_allows_other_threadgroup_size(nir);
 
    gm_gfx12_compute_args gargs;
    if (!gm_mesa_build_gfx12_compute_args(nir, rad_info, opts.enable_inline_buffer_sgprs, &gargs)) {
@@ -1929,6 +1930,7 @@ gm_mesa_compile_compute_nir_gfx12(nir_shader *nir,
    result.written_buffer_mask = gargs.written_buffer_mask;
    result.uses_grid_tiles = uses_grid_tiles;
    result.has_partial_tg_guard = has_partial_tg;
+   result.partition_oblivious = partition_oblivious;
    if (opts.fold_indirect_grid)
       result.uses_stage_table = true;
    return result;

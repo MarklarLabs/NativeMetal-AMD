@@ -483,9 +483,11 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
                           const char *family_name,
                           const std::string &bc_path)
 {
-   /* 1A. Partition-oblivious compute NIR -> fixed [256,1,1] grid tiles + early exit. */
+   /* 1A. Partition-oblivious compute NIR with a size below one wave -> [256,1,1] grid tiles
+    * + early exit. */
    {
       nir_shader *nir = build_vec_add_ssbo_nir(&nir_opts, 2);
+      nir->info.workgroup_size[0] = 16;
       if (!gm_mesa_is_partition_oblivious(nir)) {
          std::fprintf(stderr, "FAIL: %s vec_add must be partition-oblivious\n", family_name);
          ralloc_free(nir);
@@ -520,6 +522,77 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
                   "scratch=%u code_dw=%zu inline_mask=0x%x\n",
                   family_name, res.wave_size, res.config.num_vgprs, res.config.num_sgprs,
                   res.config.scratch_bytes_per_wave, res.code.size(), res.inline_buffer_mask);
+   }
+
+   /* 1A2. A size that fills waves is kept, without dividing a linear thread index. */
+   {
+      nir_shader *nir = build_vec_add_ssbo_nir(&nir_opts, 2);
+      gm_aco_compute_compile_options copts;
+      copts.family = rad_info.family;
+      copts.partial_threadgroups = true;
+      copts.enable_inline_buffer_sgprs = true;
+      copts.record_asm = true;
+      GmAcoComputeResult res = gm_mesa_compile_compute_nir_gfx12(nir, &rad_info, copts);
+      ralloc_free(nir);
+      if (!res.ok || !res.has_partial_tg_guard || res.uses_grid_tiles || !res.partition_oblivious ||
+          res.lowered_workgroup_size[0] != 64u || res.lowered_workgroup_size[1] != 1u ||
+          res.disasm.find("v_cvt_f32_u32") != std::string::npos) {
+         std::fprintf(stderr, "FAIL: %s partial_tg 64x1: ok=%d tiles=%d oblivious=%d wg=%u err=%s\n%s\n",
+                      family_name, res.ok, res.uses_grid_tiles, res.partition_oblivious,
+                      res.lowered_workgroup_size[0], res.error.c_str(), res.disasm.c_str());
+         return 1;
+      }
+      std::printf("PASS [%s partial_tg 64x1 kept]: code_dw=%zu\n", family_name, res.code.size());
+   }
+
+   /* 1A3. Which kernels may run with another threadgroup size. */
+   {
+      enum { GridSize, SwappedGridSize, GroupCount, GroupSize, GroupId, LocalIndex, Barrier, Callee };
+      const struct { int what; const char *name; bool allowed; } cases[] = {
+         {GridSize, "threads per grid", true},
+         {SwappedGridSize, "group count times size of another axis", false},
+         {GroupCount, "threadgroups per grid", false},
+         {GroupSize, "threads per threadgroup", false},
+         {GroupId, "threadgroup position", false},
+         {LocalIndex, "thread index in threadgroup", false},
+         {Barrier, "barrier", false},
+         {Callee, "second function", false},
+      };
+      for (const auto &c : cases) {
+         nir_shader *nir = build_vec_add_ssbo_nir(&nir_opts, 2);
+         nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+         nir_builder b = nir_builder_at(nir_after_impl(impl));
+         nir_def *v = nir_imm_int(&b, 0);
+         switch (c.what) {
+         case GridSize:
+            v = nir_channel(&b, nir_imul(&b, nir_load_num_workgroups(&b), nir_load_workgroup_size(&b)), 1);
+            break;
+         case SwappedGridSize:
+            v = nir_imul(&b, nir_channel(&b, nir_load_num_workgroups(&b), 0),
+                         nir_channel(&b, nir_load_workgroup_size(&b), 1));
+            break;
+         case GroupCount: v = nir_channel(&b, nir_load_num_workgroups(&b), 0); break;
+         case GroupSize: v = nir_channel(&b, nir_load_workgroup_size(&b), 0); break;
+         case GroupId: v = nir_channel(&b, nir_load_workgroup_id(&b), 0); break;
+         case LocalIndex: v = nir_load_local_invocation_index(&b); break;
+         case Barrier:
+            nir_barrier(&b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                        .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_ssbo);
+            break;
+         case Callee: nir_function_impl_create(nir_function_create(nir, "callee")); break;
+         }
+         struct _nir_store_ssbo_indices sidx = {};
+         sidx.write_mask = 1;
+         sidx.align_mul = 4;
+         _nir_build_store_ssbo(&b, v, make_res_idx(b, 0u, nir_imm_int(&b, 2)), nir_imm_int(&b, 0), sidx);
+         const bool allowed = gm_mesa_allows_other_threadgroup_size(nir);
+         ralloc_free(nir);
+         if (allowed != c.allowed) {
+            std::fprintf(stderr, "FAIL: %s other threadgroup size with %s: %d\n", family_name, c.name, allowed);
+            return 1;
+         }
+      }
+      std::printf("PASS [%s other threadgroup size]: %zu cases\n", family_name, std::size(cases));
    }
 
    /* 1B. Partition-observing kernel with threadgroup_barrier + shared + atomic + simd_ballot. */
@@ -796,7 +869,7 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
       gm::air::GmAirCompileOptions air_lopts;
       air_lopts.bindless = true;
       air_lopts.partial_threadgroups = true;
-      air_lopts.local_size_override[0] = 64u;
+      air_lopts.local_size_override[0] = 16u;
       air_lopts.local_size_override[1] = 1u;
       air_lopts.local_size_override[2] = 1u;
 
