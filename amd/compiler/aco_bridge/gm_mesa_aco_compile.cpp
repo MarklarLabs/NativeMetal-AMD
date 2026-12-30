@@ -848,7 +848,9 @@ opt_phi_web_single_val(nir_shader *nir)
          bool dom_ok = true;
          nir_block *ext_blk = nir_def_instr(unique_ext)->block;
          for (nir_phi_instr *p : web) {
-            if (!nir_block_dominates(ext_blk, p->instr.block)) {
+            /* Non-phi defs in a block sit after its phis, so unique_ext must
+             * strictly dominate p->instr.block (nir_block_dominates is reflexive). */
+            if (ext_blk == p->instr.block || !nir_block_dominates(ext_blk, p->instr.block)) {
                dom_ok = false;
                break;
             }

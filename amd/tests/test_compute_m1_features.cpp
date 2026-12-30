@@ -2362,6 +2362,88 @@ test_private_array_phi_cycle_zero_scratch(const struct radeon_info &rad_info,
 }
 
 static int
+test_phi_web_same_block_undef_loop_no_cycle(const struct radeon_info &rad_info,
+                                            const nir_shader_compiler_options &nir_opts,
+                                            const char *target_name)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, &nir_opts,
+                                                  "phi_web_same_block_undef_loop");
+   b.shader->info.internal = false;
+   b.shader->info.workgroup_size[0] = 64u;
+   b.shader->info.workgroup_size[1] = 1u;
+   b.shader->info.workgroup_size[2] = 1u;
+
+   /* Include a >=64B private array so gm_mesa_unroll_private_array_loops() runs
+    * opt_phi_web_single_val(). An initially uninitialized vec3 accumulator updated
+    * in the loop header block produces phi(preheader: undef, backedge: %next) where
+    * %next = bcsel(cond, val, %phi) lives in the SAME block as %phi. Reflexive
+    * nir_block_dominates(b, b) previously collapsed %phi -> %next, creating a
+    * self-referential SSA cycle that failed Debug nir_validate and hung Release
+    * nir_opt_algebraic indefinitely. */
+   nir_variable *arr = nir_local_variable_create(
+       b.impl, glsl_array_type(glsl_uint_type(), 16u, 0u), "pad_arr");
+   nir_deref_instr *arr_d = nir_build_deref_var(&b, arr);
+   nir_def *gid = nir_channel(&b, nir_load_global_invocation_id(&b, 32), 0);
+   nir_def *arr_idx = nir_iand_imm(&b, gid, 15);
+   nir_store_deref(&b, nir_build_deref_array(&b, arr_d, arr_idx), gid, 1);
+
+   nir_variable *i_var = nir_local_variable_create(b.impl, glsl_uint_type(), "idx");
+   nir_store_var(&b, i_var, nir_imm_int(&b, 0), 1);
+   nir_variable *acc_var = nir_local_variable_create(b.impl, glsl_vec_type(3), "acc");
+
+   struct _nir_vulkan_resource_index_indices ri = {};
+   ri.desc_set = 0u;
+   nir_def *buf0 = _nir_build_vulkan_resource_index(&b, 1, 32, nir_imm_int(&b, 0), ri);
+   struct _nir_load_ssbo_indices l_idx = {};
+   l_idx.align_mul = 16u;
+   nir_def *in_v = _nir_build_load_ssbo(&b, 3, 32, buf0, nir_ishl_imm(&b, gid, 4), l_idx);
+
+   nir_loop *loop = nir_push_loop(&b);
+   {
+      nir_def *i_cur = nir_load_var(&b, i_var);
+      nir_def *elem = nir_bcsel(&b, nir_ilt_imm(&b, i_cur, 1), nir_channel(&b, in_v, 0),
+                                nir_bcsel(&b, nir_ilt_imm(&b, i_cur, 2), nir_channel(&b, in_v, 1),
+                                          nir_channel(&b, in_v, 2)));
+      nir_def *val = nir_frcp(&b, nir_fmul_imm(&b, elem, 2.0f));
+      nir_def *lanes = nir_imm_ivec3(&b, 0, 1, 2);
+      nir_def *mask = nir_ieq(&b, nir_replicate(&b, i_cur, 3), lanes);
+      nir_def *next_acc = nir_bcsel(&b, mask, nir_replicate(&b, val, 3), nir_load_var(&b, acc_var));
+      nir_store_var(&b, acc_var, next_acc, 0x7u);
+
+      nir_def *i_next = nir_iadd_imm(&b, i_cur, 1);
+      nir_store_var(&b, i_var, i_next, 1);
+      nir_push_if(&b, nir_ieq_imm(&b, i_next, 3));
+      {
+         nir_jump(&b, nir_jump_break);
+      }
+      nir_pop_if(&b, nullptr);
+   }
+   nir_pop_loop(&b, loop);
+
+   nir_def *pad0 = nir_load_deref(&b, nir_build_deref_array(&b, arr_d, arr_idx));
+   nir_def *res = nir_fadd(&b, nir_load_var(&b, acc_var), nir_u2f32(&b, nir_replicate(&b, pad0, 3)));
+   struct _nir_store_ssbo_indices s_idx = {};
+   s_idx.write_mask = 0x7u;
+   s_idx.align_mul = 16u;
+   _nir_build_store_ssbo(&b, res, buf0, nir_ishl_imm(&b, gid, 4), s_idx);
+
+   gm_aco_compute_compile_options opts = {};
+   opts.family = rad_info.family;
+   opts.record_asm = true;
+   gm_aco_compiled_shader out = gm_mesa_compile_compute_nir_gfx12(b.shader, &rad_info, opts);
+   ralloc_free(b.shader);
+
+   if (!out.ok || out.code.empty()) {
+      std::fprintf(stderr, "FAIL(%s): phi_web_same_block_undef_loop_no_cycle err=%s\n",
+                   target_name, out.error.c_str());
+      return 1;
+   }
+   std::printf("PASS(%s): phi_web_same_block_undef_loop_no_cycle (code_dw=%zu)\n",
+               target_name, out.code.size());
+   return 0;
+}
+
+static int
 test_large_constant_lut_zero_scratch(const struct radeon_info &rad_info,
                                      const nir_shader_compiler_options &nir_opts,
                                      const char *target_name)
@@ -3308,6 +3390,8 @@ main(int argc, char **argv)
       if (test_shared_barrier_device_rw_promotion(rad_info, nir_opts, t.name) != 0)
          return 1;
       if (test_private_array_phi_cycle_zero_scratch(rad_info, nir_opts, t.name) != 0)
+         return 1;
+      if (test_phi_web_same_block_undef_loop_no_cycle(rad_info, nir_opts, t.name) != 0)
          return 1;
       if (test_large_constant_lut_zero_scratch(rad_info, nir_opts, t.name) != 0)
          return 1;
