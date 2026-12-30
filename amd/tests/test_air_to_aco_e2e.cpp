@@ -7,11 +7,11 @@
 
 #include "gm_mesa_aco_bridge.h"
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "air_to_nir/gm_air_to_nir_internal.h"
-#include "gm_bitcode_reader.h"
-#include "gm_mtlb_parser.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "air_to_nir/nm_air_to_nir_internal.h"
+#include "nm_bitcode_reader.h"
+#include "nm_mtlb_parser.h"
 
 #include <cassert>
 #include <cstdint>
@@ -25,7 +25,7 @@
 namespace {
 
 static int test_air_constant_contracts() {
-    auto add_constant = [](gm::air::AirModule &mod, gm::air::AirConstant c) -> uint32_t {
+    auto add_constant = [](nm::air::AirModule &mod, nm::air::AirConstant c) -> uint32_t {
         const uint32_t id = static_cast<uint32_t>(mod.values.size());
         const uint32_t index = static_cast<uint32_t>(mod.constants.size());
         mod.values.push_back({c.kind, c.type_id, index});
@@ -33,80 +33,80 @@ static int test_air_constant_contracts() {
         return id;
     };
 
-    gm::air::AirModule mod;
-    gm::air::AirType i32;
-    i32.kind = gm::air::TypeKind::Integer;
+    nm::air::AirModule mod;
+    nm::air::AirType i32;
+    i32.kind = nm::air::TypeKind::Integer;
     i32.bit_width = 32u;
-    gm::air::AirType f32;
-    f32.kind = gm::air::TypeKind::Float;
-    gm::air::AirType v2f32;
-    v2f32.kind = gm::air::TypeKind::Vector;
+    nm::air::AirType f32;
+    f32.kind = nm::air::TypeKind::Float;
+    nm::air::AirType v2f32;
+    v2f32.kind = nm::air::TypeKind::Vector;
     v2f32.elem_type = 1u;
     v2f32.count = 2u;
-    gm::air::AirType i1;
-    i1.kind = gm::air::TypeKind::Integer;
+    nm::air::AirType i1;
+    i1.kind = nm::air::TypeKind::Integer;
     i1.bit_width = 1u;
     mod.types = {i32, f32, v2f32, i1};
 
-    const uint32_t two = add_constant(mod, {gm::air::ValueKind::ConstInt, 0u, 2u});
-    const uint32_t three = add_constant(mod, {gm::air::ValueKind::ConstInt, 0u, 3u});
-    gm::air::AirConstant mul;
-    mul.kind = gm::air::ValueKind::ConstExprBinOp;
+    const uint32_t two = add_constant(mod, {nm::air::ValueKind::ConstInt, 0u, 2u});
+    const uint32_t three = add_constant(mod, {nm::air::ValueKind::ConstInt, 0u, 3u});
+    nm::air::AirConstant mul;
+    mul.kind = nm::air::ValueKind::ConstExprBinOp;
     mul.type_id = 0u;
     mul.opcode = 2u;
     mul.gep_src_type = 0x20u; /* Must not be mistaken for the ordinary sub-op. */
     mul.elems = {two, three};
     uint64_t scalar = 0u;
     std::vector<uint64_t> lanes;
-    if (!gm::air::detail::air_test_fold_constant(mod, mul, scalar, lanes) || scalar != 6u || !lanes.empty()) {
+    if (!nm::air::detail::air_test_fold_constant(mod, mul, scalar, lanes) || scalar != 6u || !lanes.empty()) {
         std::fprintf(stderr, "FAIL: AIR ordinary constexpr 2*3 did not fold to 6\n");
         return 1;
     }
-    gm::air::AirConstant sub = mul;
+    nm::air::AirConstant sub = mul;
     sub.opcode = 1u;
-    sub.elems = {add_constant(mod, {gm::air::ValueKind::ConstInt, 0u, 4u}),
-                 add_constant(mod, {gm::air::ValueKind::ConstInt, 0u, 1u})};
-    if (!gm::air::detail::air_test_fold_constant(mod, sub, scalar, lanes) || scalar != 3u) {
+    sub.elems = {add_constant(mod, {nm::air::ValueKind::ConstInt, 0u, 4u}),
+                 add_constant(mod, {nm::air::ValueKind::ConstInt, 0u, 1u})};
+    if (!nm::air::detail::air_test_fold_constant(mod, sub, scalar, lanes) || scalar != 3u) {
         std::fprintf(stderr, "FAIL: AIR ordinary constexpr 4-1 did not fold to 3\n");
         return 1;
     }
 
-    const uint32_t one_f = add_constant(mod, {gm::air::ValueKind::ConstFloat, 1u, 0x3F800000u});
-    const uint32_t two_f = add_constant(mod, {gm::air::ValueKind::ConstFloat, 1u, 0x40000000u});
-    gm::air::AirConstant fadd;
-    fadd.kind = gm::air::ValueKind::ConstExprBinOp;
+    const uint32_t one_f = add_constant(mod, {nm::air::ValueKind::ConstFloat, 1u, 0x3F800000u});
+    const uint32_t two_f = add_constant(mod, {nm::air::ValueKind::ConstFloat, 1u, 0x40000000u});
+    nm::air::AirConstant fadd;
+    fadd.kind = nm::air::ValueKind::ConstExprBinOp;
     fadd.type_id = 1u;
     fadd.opcode = 0u;
     fadd.gep_src_type = 0x20u;
     fadd.elems = {one_f, two_f};
-    if (!gm::air::detail::air_test_fold_constant(mod, fadd, scalar, lanes) ||
+    if (!nm::air::detail::air_test_fold_constant(mod, fadd, scalar, lanes) ||
         scalar != 0x40400000u || !lanes.empty()) {
         std::fprintf(stderr, "FAIL: AIR scalar FP constexpr 1.0+2.0 did not yield 0x40400000\n");
         return 1;
     }
 
-    const uint32_t vec_a = add_constant(mod, {gm::air::ValueKind::ConstDataSeq, 2u, 0u, {},
+    const uint32_t vec_a = add_constant(mod, {nm::air::ValueKind::ConstDataSeq, 2u, 0u, {},
                                                {0x3F800000u, 0x40000000u}});
-    const uint32_t vec_b = add_constant(mod, {gm::air::ValueKind::ConstDataSeq, 2u, 0u, {},
+    const uint32_t vec_b = add_constant(mod, {nm::air::ValueKind::ConstDataSeq, 2u, 0u, {},
                                                {0x40000000u, 0x40400000u}});
-    gm::air::AirConstant vadd = fadd;
+    nm::air::AirConstant vadd = fadd;
     vadd.type_id = 2u;
     vadd.elems = {vec_a, vec_b};
-    if (!gm::air::detail::air_test_fold_vector_constant(mod, vadd, lanes) || lanes.size() != 2u ||
+    if (!nm::air::detail::air_test_fold_vector_constant(mod, vadd, lanes) || lanes.size() != 2u ||
         lanes[0] != 0x40400000u || lanes[1] != 0x40A00000u) {
         std::fprintf(stderr, "FAIL: AIR vector FP constexpr folding did not preserve IEEE bits\n");
         return 1;
     }
 
-    const uint32_t nan = add_constant(mod, {gm::air::ValueKind::ConstFloat, 1u, 0x7FC00000u});
-    gm::air::AirConstant cmp;
-    cmp.kind = gm::air::ValueKind::ConstExprBinOp;
+    const uint32_t nan = add_constant(mod, {nm::air::ValueKind::ConstFloat, 1u, 0x7FC00000u});
+    nm::air::AirConstant cmp;
+    cmp.kind = nm::air::ValueKind::ConstExprBinOp;
     cmp.type_id = 3u;
     cmp.opcode = 6u; /* ordered-not-equal */
     cmp.gep_src_type = 0x100u | 17u; /* special CST_CE_CMP encoding */
     cmp.elems = {nan, one_f};
     std::vector<uint32_t> words(1u, 0u);
-    if (!gm::air::detail::air_test_flatten_constant(mod, cmp, words) || (words[0] & 1u) != 0u) {
+    if (!nm::air::detail::air_test_flatten_constant(mod, cmp, words) || (words[0] & 1u) != 0u) {
         std::fprintf(stderr, "FAIL: AIR fcmp one NaN,1.0 was not false (word=0x%08x)\n", words[0]);
         return 1;
     }
@@ -127,7 +127,7 @@ int test_bfloat_rte_conversion() {
         {0xFFFFFFFFu, 0xFFFFu}, // max-payload -NaN must not wrap around zero
     };
     for (const Case &c : cases) {
-        const uint16_t got = gm::air::detail::air_f32_bits_to_bfloat_rte(c.bits);
+        const uint16_t got = nm::air::detail::air_f32_bits_to_bfloat_rte(c.bits);
         if (got != c.want) {
             std::fprintf(stderr, "FAIL: bfloat RTE 0x%08x got=0x%04x want=0x%04x\n",
                          c.bits, got, c.want);
@@ -137,7 +137,7 @@ int test_bfloat_rte_conversion() {
     glsl_type_singleton_init_or_ref();
     nir_shader_compiler_options opts = {};
     nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, &opts, "bf16_rte");
-    nir_def *tie = gm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, nir_imm_float(&b, 0.4462890625f));
+    nir_def *tie = nm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, nir_imm_float(&b, 0.4462890625f));
     const bool tie_ok = tie && nir_src_is_const(nir_src_for_ssa(tie)) &&
                         nir_src_as_uint(nir_src_for_ssa(tie)) == 0x3EE4u;
     static constexpr Case nir_nan_cases[] = {
@@ -147,7 +147,7 @@ int test_bfloat_rte_conversion() {
     };
     bool nir_nan_ok = true;
     for (const Case &c : nir_nan_cases) {
-        nir_def *d = gm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, nir_imm_int(&b, static_cast<int>(c.bits)));
+        nir_def *d = nm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, nir_imm_int(&b, static_cast<int>(c.bits)));
         const bool ok = d && nir_src_is_const(nir_src_for_ssa(d)) &&
                         nir_src_as_uint(nir_src_for_ssa(d)) == c.want;
         if (!ok) {
@@ -158,7 +158,7 @@ int test_bfloat_rte_conversion() {
     }
     // Verify dynamic (non-constant) NaN arm shifts raw bits before the rounding add.
     nir_def *dyn_src = nir_load_subgroup_invocation(&b);
-    nir_def *dyn = gm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, dyn_src);
+    nir_def *dyn = nm::air::detail::air_to_nir_f32_to_bfloat_rte(&b, dyn_src);
     bool dyn_ok = false;
     if (dyn && nir_def_is_alu(dyn)) {
         const nir_alu_instr *sel = nir_def_as_alu(dyn);
@@ -482,14 +482,14 @@ static int run_air_e2e_for_family(const std::vector<uint8_t> &mtlb_bytes,
         return 1;
     }
 
-    gm::air::MtlbArchive arch;
+    nm::air::MtlbArchive arch;
     std::string err;
-    if (!gm::air::parse_mtlb(mtlb_bytes.data(), mtlb_bytes.size(), true, arch, err)) {
+    if (!nm::air::parse_mtlb(mtlb_bytes.data(), mtlb_bytes.size(), true, arch, err)) {
         std::fprintf(stderr, "FAIL: parse_mtlb(%s): %s\n", family_name, err.c_str());
         return 1;
     }
 
-    gm::air::GmAirCompilerOptions comp_opts;
+    nm::air::NmAirCompilerOptions comp_opts = gm_mesa_make_amd_air_compiler_options(nullptr);
     comp_opts.nir_options = &nir_opts;
     comp_opts.max_shared_memory_bytes = 65536u;
     comp_opts.default_wave_size = 64u;
@@ -527,20 +527,20 @@ static int run_air_e2e_for_family(const std::vector<uint8_t> &mtlb_bytes,
             return 1;
         }
 
-        gm::air::AirModule mod;
-        if (!gm::air::parse_air_bitcode(fn->bitcode_ptr, fn->bitcode_size, mod, err)) {
+        nm::air::AirModule mod;
+        if (!nm::air::parse_air_bitcode(fn->bitcode_ptr, fn->bitcode_size, mod, err)) {
             std::fprintf(stderr, "FAIL: parse_air_bitcode(%s/%s): %s\n",
                          family_name, kc.name, err.c_str());
             return 1;
         }
 
-        if (!gm::air::parse_air_metadata(mod, err)) {
+        if (!nm::air::parse_air_metadata(mod, err)) {
             std::fprintf(stderr, "FAIL: parse_air_metadata(%s/%s): %s\n",
                          family_name, kc.name, err.c_str());
             return 1;
         }
 
-        const gm::air::AirEntryPointMeta *entry = nullptr;
+        const nm::air::AirEntryPointMeta *entry = nullptr;
         for (const auto &e : mod.entries) {
             if (e.func_name == kc.name) {
                 entry = &e;
@@ -553,11 +553,11 @@ static int run_air_e2e_for_family(const std::vector<uint8_t> &mtlb_bytes,
             return 1;
         }
 
-        gm::air::GmAirLoweringOptions lopts;
+        nm::air::NmAirLoweringOptions lopts;
         lopts.bindless = true;
         lopts.allow_fp16 = true;
-        gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
-        if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+        nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
+        if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
             std::fprintf(stderr, "FAIL: lower_air_to_nir(%s/%s): status=%d err=%s\n",
                          family_name, kc.name, static_cast<int>(lowered.status),
                          lowered.error_detail.c_str());
@@ -846,9 +846,9 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
         return 1;
     }
 
-    gm::air::MtlbArchive arch;
+    nm::air::MtlbArchive arch;
     std::string err;
-    if (!gm::air::parse_mtlb(mtlb_bytes.data(), mtlb_bytes.size(), true, arch, err)) {
+    if (!nm::air::parse_mtlb(mtlb_bytes.data(), mtlb_bytes.size(), true, arch, err)) {
         std::fprintf(stderr, "FAIL: parse_mtlb(%s): %s\n", family_name, err.c_str());
         return 1;
     }
@@ -860,19 +860,19 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
         return 1;
     }
 
-    gm::air::AirModule mod;
-    if (!gm::air::parse_air_bitcode(fn->bitcode_ptr, fn->bitcode_size, mod, err)) {
+    nm::air::AirModule mod;
+    if (!nm::air::parse_air_bitcode(fn->bitcode_ptr, fn->bitcode_size, mod, err)) {
         std::fprintf(stderr, "FAIL: parse_air_bitcode(%s/section1_intrinsics_kernel): %s\n",
                      family_name, err.c_str());
         return 1;
     }
-    if (!gm::air::parse_air_metadata(mod, err)) {
+    if (!nm::air::parse_air_metadata(mod, err)) {
         std::fprintf(stderr, "FAIL: parse_air_metadata(%s/section1_intrinsics_kernel): %s\n",
                      family_name, err.c_str());
         return 1;
     }
 
-    const gm::air::AirEntryPointMeta *entry = nullptr;
+    const nm::air::AirEntryPointMeta *entry = nullptr;
     for (const auto &e : mod.entries) {
         if (e.func_name == "section1_intrinsics_kernel") {
             entry = &e;
@@ -885,17 +885,17 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
         return 1;
     }
 
-    gm::air::GmAirCompilerOptions comp_opts;
+    nm::air::NmAirCompilerOptions comp_opts = gm_mesa_make_amd_air_compiler_options(nullptr);
     comp_opts.nir_options = &nir_opts;
     comp_opts.max_shared_memory_bytes = 65536u;
     comp_opts.default_wave_size = 64u;
     comp_opts.simdgroup_wave_size = 32u;
 
-    gm::air::GmAirLoweringOptions lopts;
+    nm::air::NmAirLoweringOptions lopts;
     lopts.bindless = true;
     lopts.allow_fp16 = true;
-    gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
-    if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+    nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
+    if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
         std::fprintf(stderr, "FAIL: lower_air_to_nir(%s/section1_intrinsics_kernel): status=%d err=%s\n",
                      family_name, static_cast<int>(lowered.status),
                      lowered.error_detail.c_str());
@@ -1367,37 +1367,37 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
     // 4. Sound AIR device const RO K$ reordering (cfg_ro_direct) vs aliased write-before-read,
     //    and RO read_write texture staying on L0-cached txf vs RW texture keeping ACCESS_COHERENT.
     {
-        auto build_air_dev_ro_mod = [](bool write_before_read) -> gm::air::AirModule {
-            gm::air::AirModule mod;
-            gm::air::AirType t_void; t_void.kind = gm::air::TypeKind::Void;         // 0
-            gm::air::AirType t_i32;  t_i32.kind = gm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
-            gm::air::AirType t_f32;  t_f32.kind = gm::air::TypeKind::Float;         // 2
-            gm::air::AirType t_p1f;  t_p1f.kind = gm::air::TypeKind::Pointer; t_p1f.elem_type = 2; t_p1f.addr_space = 1; // 3
-            gm::air::AirType t_fn;   t_fn.kind = gm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {3, 3, 1}; // 4
+        auto build_air_dev_ro_mod = [](bool write_before_read) -> nm::air::AirModule {
+            nm::air::AirModule mod;
+            nm::air::AirType t_void; t_void.kind = nm::air::TypeKind::Void;         // 0
+            nm::air::AirType t_i32;  t_i32.kind = nm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
+            nm::air::AirType t_f32;  t_f32.kind = nm::air::TypeKind::Float;         // 2
+            nm::air::AirType t_p1f;  t_p1f.kind = nm::air::TypeKind::Pointer; t_p1f.elem_type = 2; t_p1f.addr_space = 1; // 3
+            nm::air::AirType t_fn;   t_fn.kind = nm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {3, 3, 1}; // 4
             mod.types = {t_void, t_i32, t_f32, t_p1f, t_fn};
 
-            auto add_const = [&](gm::air::AirConstant c) -> uint32_t {
+            auto add_const = [&](nm::air::AirConstant c) -> uint32_t {
                 uint32_t id = static_cast<uint32_t>(mod.values.size());
                 uint32_t idx = static_cast<uint32_t>(mod.constants.size());
                 mod.values.push_back({c.kind, c.type_id, idx});
                 mod.constants.push_back(std::move(c));
                 return id;
             };
-            mod.values.push_back({gm::air::ValueKind::Invalid, 0u, 0u}); // 0 unused
-            const uint32_t c_zero_i32 = add_const({gm::air::ValueKind::ConstInt, 1u, 0u});
-            const uint32_t c_one_f32 = add_const({gm::air::ValueKind::ConstFloat, 2u, 0x3F800000u});
+            mod.values.push_back({nm::air::ValueKind::Invalid, 0u, 0u}); // 0 unused
+            const uint32_t c_zero_i32 = add_const({nm::air::ValueKind::ConstInt, 1u, 0u});
+            const uint32_t c_one_f32 = add_const({nm::air::ValueKind::ConstFloat, 2u, 0x3F800000u});
 
-            gm::air::AirFunction fn;
+            nm::air::AirFunction fn;
             fn.name = write_before_read ? "dev_alias_w_before_r" : "dev_cfg_ro_uniform";
             fn.func_type_id = 4u;
             fn.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 4u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Function, 4u, 0u});
             fn.is_declaration = false;
             fn.local_value_base = static_cast<uint32_t>(mod.values.size());
 
             auto add_arg = [&](uint32_t tid, uint32_t arg_i) -> uint32_t {
                 const uint32_t id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
-                fn.local_values.push_back({gm::air::ValueKind::Argument, tid, arg_i});
+                fn.local_values.push_back({nm::air::ValueKind::Argument, tid, arg_i});
                 fn.arg_value_ids.push_back(id);
                 fn.arg_type_ids.push_back(tid);
                 return id;
@@ -1406,95 +1406,95 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             const uint32_t arg_dst = add_arg(3u, 1u);
             const uint32_t arg_tid = add_arg(1u, 2u);
 
-            gm::air::AirBasicBlock bb;
-            auto emit_inst = [&](gm::air::AirInst inst, bool has_val) -> uint32_t {
+            nm::air::AirBasicBlock bb;
+            auto emit_inst = [&](nm::air::AirInst inst, bool has_val) -> uint32_t {
                 uint32_t id = 0u;
                 const uint32_t ii = static_cast<uint32_t>(bb.insts.size());
                 if (has_val) {
                     id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
                     const uint32_t loc_idx = static_cast<uint32_t>(fn.inst_locs.size());
                     fn.inst_locs.push_back({0u, ii});
-                    fn.local_values.push_back({gm::air::ValueKind::Instruction, inst.type_id, loc_idx});
+                    fn.local_values.push_back({nm::air::ValueKind::Instruction, inst.type_id, loc_idx});
                     inst.value_id = id;
                 }
                 bb.insts.push_back(std::move(inst));
                 return id;
             };
 
-            gm::air::AirInst gep_dst;
-            gep_dst.kind = gm::air::InstKind::Gep;
+            nm::air::AirInst gep_dst;
+            gep_dst.kind = nm::air::InstKind::Gep;
             gep_dst.type_id = 3u;
             gep_dst.aux_type_id = 2u;
             gep_dst.operands = {arg_dst, arg_tid};
             const uint32_t gep_dst_id = emit_inst(std::move(gep_dst), true);
 
             if (write_before_read) {
-                gm::air::AirInst st0;
-                st0.kind = gm::air::InstKind::Store;
+                nm::air::AirInst st0;
+                st0.kind = nm::air::InstKind::Store;
                 st0.type_id = 0u;
                 st0.alignment = 4u;
                 st0.operands = {gep_dst_id, c_one_f32};
                 emit_inst(std::move(st0), false);
             }
 
-            gm::air::AirInst gep_src;
-            gep_src.kind = gm::air::InstKind::Gep;
+            nm::air::AirInst gep_src;
+            gep_src.kind = nm::air::InstKind::Gep;
             gep_src.type_id = 3u;
             gep_src.aux_type_id = 2u;
             gep_src.operands = {arg_src, c_zero_i32};
             const uint32_t gep_src_id = emit_inst(std::move(gep_src), true);
 
-            gm::air::AirInst ld_src;
-            ld_src.kind = gm::air::InstKind::Load;
+            nm::air::AirInst ld_src;
+            ld_src.kind = nm::air::InstKind::Load;
             ld_src.type_id = 2u;
             ld_src.alignment = 4u;
             ld_src.operands = {gep_src_id};
             const uint32_t ld_src_id = emit_inst(std::move(ld_src), true);
 
-            gm::air::AirInst add_v;
-            add_v.kind = gm::air::InstKind::BinOp;
+            nm::air::AirInst add_v;
+            add_v.kind = nm::air::InstKind::BinOp;
             add_v.opcode = 0u; // fadd
             add_v.type_id = 2u;
             add_v.operands = {ld_src_id, c_one_f32};
             const uint32_t add_v_id = emit_inst(std::move(add_v), true);
 
-            gm::air::AirInst st_out;
-            st_out.kind = gm::air::InstKind::Store;
+            nm::air::AirInst st_out;
+            st_out.kind = nm::air::InstKind::Store;
             st_out.type_id = 0u;
             st_out.alignment = 4u;
             st_out.operands = {gep_dst_id, add_v_id};
             emit_inst(std::move(st_out), false);
 
-            gm::air::AirInst ret_i;
-            ret_i.kind = gm::air::InstKind::Ret;
+            nm::air::AirInst ret_i;
+            ret_i.kind = nm::air::InstKind::Ret;
             ret_i.type_id = 0u;
             emit_inst(std::move(ret_i), false);
 
             fn.blocks.push_back(std::move(bb));
             mod.functions.push_back(std::move(fn));
 
-            gm::air::AirEntryPointMeta ep;
-            ep.stage = gm::air::AirStage::Compute;
+            nm::air::AirEntryPointMeta ep;
+            ep.stage = nm::air::AirStage::Compute;
             ep.func_val_id = mod.functions[0].value_id;
             ep.func_name = mod.functions[0].name;
-            gm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = gm::air::AirArgKind::Buffer; a0.location_index = 0; a0.has_location_index = true; a0.address_space = 1; a0.access = 1;
-            gm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = gm::air::AirArgKind::Buffer; a1.location_index = 1; a1.has_location_index = true; a1.address_space = 1; a1.access = 2;
-            gm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = gm::air::AirArgKind::ThreadPosInGrid;
+            nm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = nm::air::AirArgKind::Buffer; a0.location_index = 0; a0.has_location_index = true; a0.address_space = 1; a0.access = 1;
+            nm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = nm::air::AirArgKind::Buffer; a1.location_index = 1; a1.has_location_index = true; a1.address_space = 1; a1.access = 2;
+            nm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = nm::air::AirArgKind::ThreadPosInGrid;
             ep.inputs = {a0, a1, a2};
             mod.entries.push_back(std::move(ep));
             return mod;
         };
 
-        auto compile_air_mod = [&](gm::air::AirModule &mod, gm_aco_compiled_shader &out) -> bool {
-            gm::air::GmAirCompilerOptions air_copts;
+        auto compile_air_mod = [&](nm::air::AirModule &mod, gm_aco_compiled_shader &out) -> bool {
+            nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             air_copts.nir_options = &nir_opts;
-            gm::air::GmAirLoweringOptions low_opts;
+            nm::air::NmAirLoweringOptions low_opts;
             low_opts.bindless = true;
             low_opts.local_size_override[0] = 64u;
             low_opts.local_size_override[1] = 1u;
             low_opts.local_size_override[2] = 1u;
-            gm::air::GmAirNirOutput nout = gm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
-            if (nout.status != gm::air::GM_AIR_OK || !nout.nir) return false;
+            nm::air::NmAirNirOutput nout = nm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
+            if (nout.status != nm::air::NM_AIR_OK || !nout.nir) return false;
             gm_aco_compute_compile_options copts;
             copts.family = family;
             copts.enable_inline_buffer_sgprs = true;
@@ -1504,8 +1504,8 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             return out.ok;
         };
 
-        set_env("GM_AIR_NO_DIR_RO", nullptr);
-        gm::air::AirModule m_ro = build_air_dev_ro_mod(false);
+        set_env("NM_AIR_NO_DIR_RO", nullptr);
+        nm::air::AirModule m_ro = build_air_dev_ro_mod(false);
         gm_aco_compiled_shader r_ro;
         if (!compile_air_mod(m_ro, r_ro) || r_ro.disasm.find("s_load_") == std::string::npos) {
             std::fprintf(stderr, "FAIL: %s cfg_ro_direct device const did not promote uniform load to s_load\n%s\n",
@@ -1514,7 +1514,7 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
         }
 
         // Write-before-read in same block must stay VMEM (no s_load on potentially aliased slot).
-        gm::air::AirModule m_alias = build_air_dev_ro_mod(true);
+        nm::air::AirModule m_alias = build_air_dev_ro_mod(true);
         gm_aco_compiled_shader r_alias;
         if (!compile_air_mod(m_alias, r_alias) ||
             r_alias.disasm.find("s_load_") != std::string::npos ||
@@ -1525,13 +1525,13 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             return 1;
         }
 
-        // Kill-switch GM_AIR_NO_DIR_RO=1 keeps cfg_ro_direct on VMEM.
-        set_env("GM_AIR_NO_DIR_RO", "1");
+        // Kill-switch NM_AIR_NO_DIR_RO=1 keeps cfg_ro_direct on VMEM.
+        set_env("NM_AIR_NO_DIR_RO", "1");
         gm_aco_compiled_shader r_kill;
         const bool kill_ok = compile_air_mod(m_ro, r_kill);
-        set_env("GM_AIR_NO_DIR_RO", nullptr);
+        set_env("NM_AIR_NO_DIR_RO", nullptr);
         if (!kill_ok || r_kill.disasm.find("s_load_") != std::string::npos) {
-            std::fprintf(stderr, "FAIL: %s GM_AIR_NO_DIR_RO=1 kill-switch failed\n%s\n",
+            std::fprintf(stderr, "FAIL: %s NM_AIR_NO_DIR_RO=1 kill-switch failed\n%s\n",
                          family_name, r_kill.disasm.c_str());
             return 1;
         }
@@ -1542,51 +1542,51 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
     // 5. AIR read_write texture in read-only shader lowers to L0-cached txf (no ACCESS_COHERENT),
     //    while shader that writes textures retains ACCESS_COHERENT bindless_image_load.
     {
-        auto build_rw_tex_mod = [](bool include_write) -> gm::air::AirModule {
-            gm::air::AirModule mod;
-            gm::air::AirType t_void;   t_void.kind = gm::air::TypeKind::Void;         // 0
-            gm::air::AirType t_i32;    t_i32.kind = gm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
-            gm::air::AirType t_f32;    t_f32.kind = gm::air::TypeKind::Float;         // 2
-            gm::air::AirType t_v2i32;  t_v2i32.kind = gm::air::TypeKind::Vector; t_v2i32.elem_type = 1; t_v2i32.count = 2; // 3
-            gm::air::AirType t_v4f32;  t_v4f32.kind = gm::air::TypeKind::Vector; t_v4f32.elem_type = 2; t_v4f32.count = 4; // 4
-            gm::air::AirType t_tex_op; t_tex_op.kind = gm::air::TypeKind::Opaque; t_tex_op.name = "struct._texture_2d_t"; // 5
-            gm::air::AirType t_ptex;   t_ptex.kind = gm::air::TypeKind::Pointer; t_ptex.elem_type = 5; t_ptex.addr_space = 1; // 6
-            gm::air::AirType t_p1f;    t_p1f.kind = gm::air::TypeKind::Pointer; t_p1f.elem_type = 4; t_p1f.addr_space = 1; // 7
-            gm::air::AirType t_fn;     t_fn.kind = gm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {6, 7, 3}; // 8
-            gm::air::AirType t_rd_fn;  t_rd_fn.kind = gm::air::TypeKind::Function; t_rd_fn.elem_type = 4; t_rd_fn.fields = {6, 3, 1}; // 9
-            gm::air::AirType t_wr_fn;  t_wr_fn.kind = gm::air::TypeKind::Function; t_wr_fn.elem_type = 0; t_wr_fn.fields = {6, 3, 4, 1}; // 10
+        auto build_rw_tex_mod = [](bool include_write) -> nm::air::AirModule {
+            nm::air::AirModule mod;
+            nm::air::AirType t_void;   t_void.kind = nm::air::TypeKind::Void;         // 0
+            nm::air::AirType t_i32;    t_i32.kind = nm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
+            nm::air::AirType t_f32;    t_f32.kind = nm::air::TypeKind::Float;         // 2
+            nm::air::AirType t_v2i32;  t_v2i32.kind = nm::air::TypeKind::Vector; t_v2i32.elem_type = 1; t_v2i32.count = 2; // 3
+            nm::air::AirType t_v4f32;  t_v4f32.kind = nm::air::TypeKind::Vector; t_v4f32.elem_type = 2; t_v4f32.count = 4; // 4
+            nm::air::AirType t_tex_op; t_tex_op.kind = nm::air::TypeKind::Opaque; t_tex_op.name = "struct._texture_2d_t"; // 5
+            nm::air::AirType t_ptex;   t_ptex.kind = nm::air::TypeKind::Pointer; t_ptex.elem_type = 5; t_ptex.addr_space = 1; // 6
+            nm::air::AirType t_p1f;    t_p1f.kind = nm::air::TypeKind::Pointer; t_p1f.elem_type = 4; t_p1f.addr_space = 1; // 7
+            nm::air::AirType t_fn;     t_fn.kind = nm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {6, 7, 3}; // 8
+            nm::air::AirType t_rd_fn;  t_rd_fn.kind = nm::air::TypeKind::Function; t_rd_fn.elem_type = 4; t_rd_fn.fields = {6, 3, 1}; // 9
+            nm::air::AirType t_wr_fn;  t_wr_fn.kind = nm::air::TypeKind::Function; t_wr_fn.elem_type = 0; t_wr_fn.fields = {6, 3, 4, 1}; // 10
             mod.types = {t_void, t_i32, t_f32, t_v2i32, t_v4f32, t_tex_op, t_ptex, t_p1f, t_fn, t_rd_fn, t_wr_fn};
 
-            mod.values.push_back({gm::air::ValueKind::Invalid, 0u, 0u}); // 0 unused
+            mod.values.push_back({nm::air::ValueKind::Invalid, 0u, 0u}); // 0 unused
             const uint32_t c_zero_i32 = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::ConstInt, 1u, 0u});
-            mod.constants.push_back({gm::air::ValueKind::ConstInt, 1u, 0u});
+            mod.values.push_back({nm::air::ValueKind::ConstInt, 1u, 0u});
+            mod.constants.push_back({nm::air::ValueKind::ConstInt, 1u, 0u});
 
-            gm::air::AirFunction rd_decl;
+            nm::air::AirFunction rd_decl;
             rd_decl.name = "air.read_texture_2d.v4f32";
             rd_decl.func_type_id = 9u;
             rd_decl.is_declaration = true;
             rd_decl.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 9u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Function, 9u, 0u});
 
-            gm::air::AirFunction wr_decl;
+            nm::air::AirFunction wr_decl;
             wr_decl.name = "air.write_texture_2d.v4f32";
             wr_decl.func_type_id = 10u;
             wr_decl.is_declaration = true;
             wr_decl.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 10u, 1u});
+            mod.values.push_back({nm::air::ValueKind::Function, 10u, 1u});
 
-            gm::air::AirFunction fn;
+            nm::air::AirFunction fn;
             fn.name = include_write ? "rw_tex_read_and_write" : "rw_tex_read_only";
             fn.func_type_id = 8u;
             fn.is_declaration = false;
             fn.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 8u, 2u});
+            mod.values.push_back({nm::air::ValueKind::Function, 8u, 2u});
             fn.local_value_base = static_cast<uint32_t>(mod.values.size());
 
             auto add_arg = [&](uint32_t tid, uint32_t arg_i) -> uint32_t {
                 const uint32_t id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
-                fn.local_values.push_back({gm::air::ValueKind::Argument, tid, arg_i});
+                fn.local_values.push_back({nm::air::ValueKind::Argument, tid, arg_i});
                 fn.arg_value_ids.push_back(id);
                 fn.arg_type_ids.push_back(tid);
                 return id;
@@ -1595,46 +1595,46 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             const uint32_t arg_dst = add_arg(7u, 1u);
             const uint32_t arg_gid = add_arg(3u, 2u);
 
-            gm::air::AirBasicBlock bb;
-            auto emit_inst = [&](gm::air::AirInst inst, bool has_val) -> uint32_t {
+            nm::air::AirBasicBlock bb;
+            auto emit_inst = [&](nm::air::AirInst inst, bool has_val) -> uint32_t {
                 uint32_t id = 0u;
                 const uint32_t ii = static_cast<uint32_t>(bb.insts.size());
                 if (has_val) {
                     id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
                     const uint32_t loc_idx = static_cast<uint32_t>(fn.inst_locs.size());
                     fn.inst_locs.push_back({0u, ii});
-                    fn.local_values.push_back({gm::air::ValueKind::Instruction, inst.type_id, loc_idx});
+                    fn.local_values.push_back({nm::air::ValueKind::Instruction, inst.type_id, loc_idx});
                     inst.value_id = id;
                 }
                 bb.insts.push_back(std::move(inst));
                 return id;
             };
 
-            gm::air::AirInst call_rd;
-            call_rd.kind = gm::air::InstKind::Call;
+            nm::air::AirInst call_rd;
+            call_rd.kind = nm::air::InstKind::Call;
             call_rd.callee_val_id = rd_decl.value_id;
             call_rd.type_id = 4u;
             call_rd.operands = {arg_tex, arg_gid, c_zero_i32};
             const uint32_t call_rd_id = emit_inst(std::move(call_rd), true);
 
             if (include_write) {
-                gm::air::AirInst call_wr;
-                call_wr.kind = gm::air::InstKind::Call;
+                nm::air::AirInst call_wr;
+                call_wr.kind = nm::air::InstKind::Call;
                 call_wr.callee_val_id = wr_decl.value_id;
                 call_wr.type_id = 0u;
                 call_wr.operands = {arg_tex, arg_gid, call_rd_id, c_zero_i32};
                 emit_inst(std::move(call_wr), false);
             }
 
-            gm::air::AirInst st;
-            st.kind = gm::air::InstKind::Store;
+            nm::air::AirInst st;
+            st.kind = nm::air::InstKind::Store;
             st.type_id = 0u;
             st.alignment = 16u;
             st.operands = {arg_dst, call_rd_id};
             emit_inst(std::move(st), false);
 
-            gm::air::AirInst ret_i;
-            ret_i.kind = gm::air::InstKind::Ret;
+            nm::air::AirInst ret_i;
+            ret_i.kind = nm::air::InstKind::Ret;
             ret_i.type_id = 0u;
             emit_inst(std::move(ret_i), false);
 
@@ -1643,29 +1643,29 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             mod.functions.push_back(std::move(wr_decl));
             mod.functions.push_back(std::move(fn));
 
-            gm::air::AirEntryPointMeta ep;
-            ep.stage = gm::air::AirStage::Compute;
+            nm::air::AirEntryPointMeta ep;
+            ep.stage = nm::air::AirStage::Compute;
             ep.func_val_id = mod.functions[2].value_id;
             ep.func_name = mod.functions[2].name;
-            gm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = gm::air::AirArgKind::Texture; a0.location_index = 0; a0.has_location_index = true; a0.access = 3; // read_write
-            gm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = gm::air::AirArgKind::Buffer; a1.location_index = 0; a1.has_location_index = true; a1.address_space = 1; a1.access = 2;
-            gm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = gm::air::AirArgKind::ThreadPosInGrid;
+            nm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = nm::air::AirArgKind::Texture; a0.location_index = 0; a0.has_location_index = true; a0.access = 3; // read_write
+            nm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = nm::air::AirArgKind::Buffer; a1.location_index = 0; a1.has_location_index = true; a1.address_space = 1; a1.access = 2;
+            nm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = nm::air::AirArgKind::ThreadPosInGrid;
             ep.inputs = {a0, a1, a2};
             mod.entries.push_back(std::move(ep));
             return mod;
         };
 
         auto inspect_tex_nir = [&](bool include_write, bool &saw_txf, bool &saw_coh_img_load) -> bool {
-            gm::air::AirModule mod = build_rw_tex_mod(include_write);
-            gm::air::GmAirCompilerOptions air_copts;
+            nm::air::AirModule mod = build_rw_tex_mod(include_write);
+            nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             air_copts.nir_options = &nir_opts;
-            gm::air::GmAirLoweringOptions low_opts;
+            nm::air::NmAirLoweringOptions low_opts;
             low_opts.bindless = true;
             low_opts.local_size_override[0] = 8u;
             low_opts.local_size_override[1] = 8u;
             low_opts.local_size_override[2] = 1u;
-            gm::air::GmAirNirOutput nout = gm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
-            if (nout.status != gm::air::GM_AIR_OK || !nout.nir) return false;
+            nm::air::NmAirNirOutput nout = nm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
+            if (nout.status != nm::air::NM_AIR_OK || !nout.nir) return false;
             saw_txf = false;
             saw_coh_img_load = false;
             nir_foreach_function_impl (impl, nout.nir) {
@@ -1711,50 +1711,50 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
     // 5. Per-slot read_write texture L0 caching (read slot 0 -> write slot 1, both access::read_write)
     //    + T# s_load_b256 / S# s_load_b128 + SCOPE_CU vs SCOPE_DEV ISA verification.
     {
-        auto build_two_slot_rw_filter_mod = [](bool same_slot_alias) -> gm::air::AirModule {
-            gm::air::AirModule mod;
-            gm::air::AirType t_void;   t_void.kind = gm::air::TypeKind::Void; // 0
-            gm::air::AirType t_i32;    t_i32.kind = gm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
-            gm::air::AirType t_f32;    t_f32.kind = gm::air::TypeKind::Float; // 2
-            gm::air::AirType t_v2i32;  t_v2i32.kind = gm::air::TypeKind::Vector; t_v2i32.elem_type = 1; t_v2i32.count = 2; // 3
-            gm::air::AirType t_v4f32;  t_v4f32.kind = gm::air::TypeKind::Vector; t_v4f32.elem_type = 2; t_v4f32.count = 4; // 4
-            gm::air::AirType t_tex_op; t_tex_op.kind = gm::air::TypeKind::Opaque; t_tex_op.name = "struct._texture_2d_t"; // 5
-            gm::air::AirType t_ptex;   t_ptex.kind = gm::air::TypeKind::Pointer; t_ptex.elem_type = 5; t_ptex.addr_space = 1; // 6
-            gm::air::AirType t_fn;     t_fn.kind = gm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {6, 6, 3}; // 7
-            gm::air::AirType t_rd_fn;  t_rd_fn.kind = gm::air::TypeKind::Function; t_rd_fn.elem_type = 4; t_rd_fn.fields = {6, 3, 1}; // 8
-            gm::air::AirType t_wr_fn;  t_wr_fn.kind = gm::air::TypeKind::Function; t_wr_fn.elem_type = 0; t_wr_fn.fields = {6, 3, 4, 1}; // 9
+        auto build_two_slot_rw_filter_mod = [](bool same_slot_alias) -> nm::air::AirModule {
+            nm::air::AirModule mod;
+            nm::air::AirType t_void;   t_void.kind = nm::air::TypeKind::Void; // 0
+            nm::air::AirType t_i32;    t_i32.kind = nm::air::TypeKind::Integer; t_i32.bit_width = 32; // 1
+            nm::air::AirType t_f32;    t_f32.kind = nm::air::TypeKind::Float; // 2
+            nm::air::AirType t_v2i32;  t_v2i32.kind = nm::air::TypeKind::Vector; t_v2i32.elem_type = 1; t_v2i32.count = 2; // 3
+            nm::air::AirType t_v4f32;  t_v4f32.kind = nm::air::TypeKind::Vector; t_v4f32.elem_type = 2; t_v4f32.count = 4; // 4
+            nm::air::AirType t_tex_op; t_tex_op.kind = nm::air::TypeKind::Opaque; t_tex_op.name = "struct._texture_2d_t"; // 5
+            nm::air::AirType t_ptex;   t_ptex.kind = nm::air::TypeKind::Pointer; t_ptex.elem_type = 5; t_ptex.addr_space = 1; // 6
+            nm::air::AirType t_fn;     t_fn.kind = nm::air::TypeKind::Function; t_fn.elem_type = 0; t_fn.fields = {6, 6, 3}; // 7
+            nm::air::AirType t_rd_fn;  t_rd_fn.kind = nm::air::TypeKind::Function; t_rd_fn.elem_type = 4; t_rd_fn.fields = {6, 3, 1}; // 8
+            nm::air::AirType t_wr_fn;  t_wr_fn.kind = nm::air::TypeKind::Function; t_wr_fn.elem_type = 0; t_wr_fn.fields = {6, 3, 4, 1}; // 9
             mod.types = {t_void, t_i32, t_f32, t_v2i32, t_v4f32, t_tex_op, t_ptex, t_fn, t_rd_fn, t_wr_fn};
 
-            mod.values.push_back({gm::air::ValueKind::Invalid, 0u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Invalid, 0u, 0u});
             const uint32_t c_zero_i32 = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::ConstInt, 1u, 0u});
-            mod.constants.push_back({gm::air::ValueKind::ConstInt, 1u, 0u});
+            mod.values.push_back({nm::air::ValueKind::ConstInt, 1u, 0u});
+            mod.constants.push_back({nm::air::ValueKind::ConstInt, 1u, 0u});
 
-            gm::air::AirFunction rd_decl;
+            nm::air::AirFunction rd_decl;
             rd_decl.name = "air.read_texture_2d.v4f32";
             rd_decl.func_type_id = 8u;
             rd_decl.is_declaration = true;
             rd_decl.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 8u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Function, 8u, 0u});
 
-            gm::air::AirFunction wr_decl;
+            nm::air::AirFunction wr_decl;
             wr_decl.name = "air.write_texture_2d.v4f32";
             wr_decl.func_type_id = 9u;
             wr_decl.is_declaration = true;
             wr_decl.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 9u, 1u});
+            mod.values.push_back({nm::air::ValueKind::Function, 9u, 1u});
 
-            gm::air::AirFunction fn;
+            nm::air::AirFunction fn;
             fn.name = same_slot_alias ? "rw_tex_same_slot" : "rw_tex_two_slot_filter";
             fn.func_type_id = 7u;
             fn.is_declaration = false;
             fn.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 7u, 2u});
+            mod.values.push_back({nm::air::ValueKind::Function, 7u, 2u});
             fn.local_value_base = static_cast<uint32_t>(mod.values.size());
 
             auto add_arg = [&](uint32_t tid, uint32_t arg_i) -> uint32_t {
                 const uint32_t id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
-                fn.local_values.push_back({gm::air::ValueKind::Argument, tid, arg_i});
+                fn.local_values.push_back({nm::air::ValueKind::Argument, tid, arg_i});
                 fn.arg_value_ids.push_back(id);
                 fn.arg_type_ids.push_back(tid);
                 return id;
@@ -1763,37 +1763,37 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             const uint32_t arg_out = add_arg(6u, 1u);
             const uint32_t arg_gid = add_arg(3u, 2u);
 
-            gm::air::AirBasicBlock bb;
-            auto emit_inst = [&](gm::air::AirInst inst, bool has_val) -> uint32_t {
+            nm::air::AirBasicBlock bb;
+            auto emit_inst = [&](nm::air::AirInst inst, bool has_val) -> uint32_t {
                 uint32_t id = 0u;
                 const uint32_t ii = static_cast<uint32_t>(bb.insts.size());
                 if (has_val) {
                     id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
                     const uint32_t loc_idx = static_cast<uint32_t>(fn.inst_locs.size());
                     fn.inst_locs.push_back({0u, ii});
-                    fn.local_values.push_back({gm::air::ValueKind::Instruction, inst.type_id, loc_idx});
+                    fn.local_values.push_back({nm::air::ValueKind::Instruction, inst.type_id, loc_idx});
                     inst.value_id = id;
                 }
                 bb.insts.push_back(std::move(inst));
                 return id;
             };
 
-            gm::air::AirInst call_rd;
-            call_rd.kind = gm::air::InstKind::Call;
+            nm::air::AirInst call_rd;
+            call_rd.kind = nm::air::InstKind::Call;
             call_rd.callee_val_id = rd_decl.value_id;
             call_rd.type_id = 4u;
             call_rd.operands = {arg_in, arg_gid, c_zero_i32};
             const uint32_t rd_val = emit_inst(std::move(call_rd), true);
 
-            gm::air::AirInst call_wr;
-            call_wr.kind = gm::air::InstKind::Call;
+            nm::air::AirInst call_wr;
+            call_wr.kind = nm::air::InstKind::Call;
             call_wr.callee_val_id = wr_decl.value_id;
             call_wr.type_id = 0u;
             call_wr.operands = {same_slot_alias ? arg_in : arg_out, arg_gid, rd_val, c_zero_i32};
             emit_inst(std::move(call_wr), false);
 
-            gm::air::AirInst ret_i;
-            ret_i.kind = gm::air::InstKind::Ret;
+            nm::air::AirInst ret_i;
+            ret_i.kind = nm::air::InstKind::Ret;
             ret_i.type_id = 0u;
             emit_inst(std::move(ret_i), false);
 
@@ -1802,13 +1802,13 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             mod.functions.push_back(std::move(wr_decl));
             mod.functions.push_back(std::move(fn));
 
-            gm::air::AirEntryPointMeta ep;
-            ep.stage = gm::air::AirStage::Compute;
+            nm::air::AirEntryPointMeta ep;
+            ep.stage = nm::air::AirStage::Compute;
             ep.func_val_id = mod.functions[2].value_id;
             ep.func_name = mod.functions[2].name;
-            gm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = gm::air::AirArgKind::Texture; a0.location_index = 0; a0.has_location_index = true; a0.access = 3; // read_write
-            gm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = gm::air::AirArgKind::Texture; a1.location_index = 1; a1.has_location_index = true; a1.access = 3; // read_write
-            gm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = gm::air::AirArgKind::ThreadPosInGrid;
+            nm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = nm::air::AirArgKind::Texture; a0.location_index = 0; a0.has_location_index = true; a0.access = 3; // read_write
+            nm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = nm::air::AirArgKind::Texture; a1.location_index = 1; a1.has_location_index = true; a1.access = 3; // read_write
+            nm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = nm::air::AirArgKind::ThreadPosInGrid;
             ep.inputs = {a0, a1, a2};
             mod.entries.push_back(std::move(ep));
             return mod;
@@ -1816,16 +1816,16 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
 
         auto run_two_slot = [&](bool same_slot, bool &saw_txf, bool &saw_coh_ld, bool &saw_coh_st,
                                 std::string &disasm_out) -> bool {
-            gm::air::AirModule mod = build_two_slot_rw_filter_mod(same_slot);
-            gm::air::GmAirCompilerOptions air_copts;
+            nm::air::AirModule mod = build_two_slot_rw_filter_mod(same_slot);
+            nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             air_copts.nir_options = &nir_opts;
-            gm::air::GmAirLoweringOptions low_opts;
+            nm::air::NmAirLoweringOptions low_opts;
             low_opts.bindless = true;
             low_opts.local_size_override[0] = 8u;
             low_opts.local_size_override[1] = 8u;
             low_opts.local_size_override[2] = 1u;
-            gm::air::GmAirNirOutput nout = gm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
-            if (nout.status != gm::air::GM_AIR_OK || !nout.nir) return false;
+            nm::air::NmAirNirOutput nout = nm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
+            if (nout.status != nm::air::NM_AIR_OK || !nout.nir) return false;
             saw_txf = false;
             saw_coh_ld = false;
             saw_coh_st = false;
@@ -1855,7 +1855,7 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             return compiled.ok;
         };
 
-        set_env("GARNET_NO_TEX_RW_OPT", nullptr);
+        set_env("NM_AIR_NO_TEX_RW_OPT", nullptr);
         bool txf_2s = false, coh_ld_2s = false, coh_st_2s = false;
         std::string disasm_2s;
         const bool ok_2s = run_two_slot(false, txf_2s, coh_ld_2s, coh_st_2s, disasm_2s);
@@ -1891,15 +1891,15 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             return 1;
         }
 
-        // Kill-switch GARNET_NO_TEX_RW_OPT=1 restores conservative ACCESS_COHERENT on two-slot filter.
-        set_env("GARNET_NO_TEX_RW_OPT", "1");
+        // Kill-switch NM_AIR_NO_TEX_RW_OPT=1 restores conservative ACCESS_COHERENT on two-slot filter.
+        set_env("NM_AIR_NO_TEX_RW_OPT", "1");
         bool txf_ks = false, coh_ld_ks = false, coh_st_ks = false;
         std::string disasm_ks;
         const bool ks_ok = run_two_slot(false, txf_ks, coh_ld_ks, coh_st_ks, disasm_ks);
-        set_env("GARNET_NO_TEX_RW_OPT", nullptr);
+        set_env("NM_AIR_NO_TEX_RW_OPT", nullptr);
         if (!ks_ok || txf_ks || !coh_ld_ks || !coh_st_ks) {
             std::fprintf(stderr,
-                         "FAIL: %s GARNET_NO_TEX_RW_OPT=1 kill-switch failed (txf=%d coh_ld=%d coh_st=%d)\n",
+                         "FAIL: %s NM_AIR_NO_TEX_RW_OPT=1 kill-switch failed (txf=%d coh_ld=%d coh_st=%d)\n",
                          family_name, txf_ks, coh_ld_ks, coh_st_ks);
             return 1;
         }
@@ -1968,55 +1968,55 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
         //     air_to_nir with nuw struct field offsets -> global_load_b64 + global_store_b64 + offset:16
         //     and proves non-const slot 0 is read-only (live=0x3, written=0x2) while unused slot 2 is 0.
         {
-            gm::air::AirModule mod;
-            auto add_ty = [&](gm::air::AirType t) -> uint32_t {
+            nm::air::AirModule mod;
+            auto add_ty = [&](nm::air::AirType t) -> uint32_t {
                 uint32_t id = static_cast<uint32_t>(mod.types.size());
                 mod.types.push_back(std::move(t));
                 return id;
             };
-            gm::air::AirType tv; tv.kind = gm::air::TypeKind::Void; add_ty(tv); // 0
-            gm::air::AirType ti32; ti32.kind = gm::air::TypeKind::Integer; ti32.bit_width = 32; add_ty(ti32); // 1
-            gm::air::AirType tf32; tf32.kind = gm::air::TypeKind::Float; add_ty(tf32); // 2
-            gm::air::AirType tst; tst.kind = gm::air::TypeKind::Struct;
+            nm::air::AirType tv; tv.kind = nm::air::TypeKind::Void; add_ty(tv); // 0
+            nm::air::AirType ti32; ti32.kind = nm::air::TypeKind::Integer; ti32.bit_width = 32; add_ty(ti32); // 1
+            nm::air::AirType tf32; tf32.kind = nm::air::TypeKind::Float; add_ty(tf32); // 2
+            nm::air::AirType tst; tst.kind = nm::air::TypeKind::Struct;
             tst.fields = {2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u}; // 32-byte struct (fields 4,5 at +16,+20)
             add_ty(tst); // 3
-            gm::air::AirType tptr_st; tptr_st.kind = gm::air::TypeKind::Pointer;
+            nm::air::AirType tptr_st; tptr_st.kind = nm::air::TypeKind::Pointer;
             tptr_st.elem_type = 3u; tptr_st.addr_space = 1u; add_ty(tptr_st); // 4
-            gm::air::AirType tptr_f; tptr_f.kind = gm::air::TypeKind::Pointer;
+            nm::air::AirType tptr_f; tptr_f.kind = nm::air::TypeKind::Pointer;
             tptr_f.elem_type = 2u; tptr_f.addr_space = 1u; add_ty(tptr_f); // 5
-            gm::air::AirType tf_sig; tf_sig.kind = gm::air::TypeKind::Function;
+            nm::air::AirType tf_sig; tf_sig.kind = nm::air::TypeKind::Function;
             tf_sig.elem_type = 0u; tf_sig.fields = {4u, 4u, 4u, 1u}; add_ty(tf_sig); // 6
 
             auto add_const_i32 = [&](int64_t v) -> uint32_t {
                 uint32_t cid = static_cast<uint32_t>(mod.constants.size());
-                gm::air::AirConstant c;
-                c.kind = gm::air::ValueKind::ConstInt;
+                nm::air::AirConstant c;
+                c.kind = nm::air::ValueKind::ConstInt;
                 c.type_id = 1u;
                 c.int_val = v;
                 mod.constants.push_back(c);
                 uint32_t vid = static_cast<uint32_t>(mod.values.size());
-                mod.values.push_back({gm::air::ValueKind::ConstInt, 1u, cid});
+                mod.values.push_back({nm::air::ValueKind::ConstInt, 1u, cid});
                 return vid;
             };
-            mod.values.push_back({gm::air::ValueKind::Invalid, 0u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Invalid, 0u, 0u});
             const uint32_t c0 = add_const_i32(0);
             const uint32_t c1 = add_const_i32(1);
             const uint32_t c4 = add_const_i32(4);
             const uint32_t c5 = add_const_i32(5);
 
-            gm::air::AirFunction fn;
+            nm::air::AirFunction fn;
             fn.name = "struct_gep_vec_offset_kernel";
             fn.func_type_id = 6u;
             fn.is_declaration = false;
             fn.value_id = static_cast<uint32_t>(mod.values.size());
-            mod.values.push_back({gm::air::ValueKind::Function, 6u, 0u});
+            mod.values.push_back({nm::air::ValueKind::Function, 6u, 0u});
             fn.local_value_base = static_cast<uint32_t>(mod.values.size());
             auto add_arg = [&](uint32_t tid) -> uint32_t {
                 uint32_t vid = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
                 uint32_t aidx = static_cast<uint32_t>(fn.arg_type_ids.size());
                 fn.arg_type_ids.push_back(tid);
                 fn.arg_value_ids.push_back(vid);
-                fn.local_values.push_back({gm::air::ValueKind::Argument, tid, aidx});
+                fn.local_values.push_back({nm::air::ValueKind::Argument, tid, aidx});
                 return vid;
             };
             const uint32_t arg_in = add_arg(4u);
@@ -2024,39 +2024,39 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             (void)add_arg(4u); // unused slot 2
             const uint32_t arg_gid = add_arg(1u);
 
-            gm::air::AirBasicBlock bb;
-            auto emit_inst = [&](gm::air::AirInst inst, bool has_val) -> uint32_t {
+            nm::air::AirBasicBlock bb;
+            auto emit_inst = [&](nm::air::AirInst inst, bool has_val) -> uint32_t {
                 uint32_t id = 0u;
                 const uint32_t ii = static_cast<uint32_t>(bb.insts.size());
                 if (has_val) {
                     id = fn.local_value_base + static_cast<uint32_t>(fn.local_values.size());
                     const uint32_t loc_idx = static_cast<uint32_t>(fn.inst_locs.size());
                     fn.inst_locs.push_back({0u, ii});
-                    fn.local_values.push_back({gm::air::ValueKind::Instruction, inst.type_id, loc_idx});
+                    fn.local_values.push_back({nm::air::ValueKind::Instruction, inst.type_id, loc_idx});
                     inst.value_id = id;
                 }
                 bb.insts.push_back(std::move(inst));
                 return id;
             };
             auto emit_gep = [&](uint32_t ptr_v, uint32_t field_c) -> uint32_t {
-                gm::air::AirInst g;
-                g.kind = gm::air::InstKind::Gep;
+                nm::air::AirInst g;
+                g.kind = nm::air::InstKind::Gep;
                 g.type_id = 5u;
                 g.aux_type_id = 3u;
                 g.operands = {ptr_v, arg_gid, field_c};
                 return emit_inst(std::move(g), true);
             };
             auto emit_load = [&](uint32_t ptr_v) -> uint32_t {
-                gm::air::AirInst ld;
-                ld.kind = gm::air::InstKind::Load;
+                nm::air::AirInst ld;
+                ld.kind = nm::air::InstKind::Load;
                 ld.type_id = 2u;
                 ld.alignment = 4u;
                 ld.operands = {ptr_v};
                 return emit_inst(std::move(ld), true);
             };
             auto emit_store = [&](uint32_t ptr_v, uint32_t val_v) {
-                gm::air::AirInst st;
-                st.kind = gm::air::InstKind::Store;
+                nm::air::AirInst st;
+                st.kind = nm::air::InstKind::Store;
                 st.type_id = 0u;
                 st.alignment = 4u;
                 st.operands = {ptr_v, val_v};
@@ -2076,34 +2076,34 @@ static int run_gfx12_compute_opt_checks_for_family(enum radeon_family family, co
             emit_store(emit_gep(arg_out, c4), v0);
             emit_store(emit_gep(arg_out, c5), v1);
 
-            gm::air::AirInst ret_i;
-            ret_i.kind = gm::air::InstKind::Ret;
+            nm::air::AirInst ret_i;
+            ret_i.kind = nm::air::InstKind::Ret;
             ret_i.type_id = 0u;
             emit_inst(std::move(ret_i), false);
             fn.blocks.push_back(std::move(bb));
             mod.functions.push_back(std::move(fn));
 
-            gm::air::AirEntryPointMeta ep;
-            ep.stage = gm::air::AirStage::Compute;
+            nm::air::AirEntryPointMeta ep;
+            ep.stage = nm::air::AirStage::Compute;
             ep.func_val_id = mod.functions[0].value_id;
             ep.func_name = mod.functions[0].name;
             // Deliberately declare all 3 device buffers as read_write (no `const`) in AIR metadata.
-            gm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = gm::air::AirArgKind::Buffer; a0.location_index = 0; a0.has_location_index = true; a0.address_space = 1; a0.access = 3;
-            gm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = gm::air::AirArgKind::Buffer; a1.location_index = 1; a1.has_location_index = true; a1.address_space = 1; a1.access = 3;
-            gm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = gm::air::AirArgKind::Buffer; a2.location_index = 2; a2.has_location_index = true; a2.address_space = 1; a2.access = 3;
-            gm::air::AirArgMeta a3; a3.arg_index = 3; a3.kind = gm::air::AirArgKind::ThreadPosInGrid;
+            nm::air::AirArgMeta a0; a0.arg_index = 0; a0.kind = nm::air::AirArgKind::Buffer; a0.location_index = 0; a0.has_location_index = true; a0.address_space = 1; a0.access = 3;
+            nm::air::AirArgMeta a1; a1.arg_index = 1; a1.kind = nm::air::AirArgKind::Buffer; a1.location_index = 1; a1.has_location_index = true; a1.address_space = 1; a1.access = 3;
+            nm::air::AirArgMeta a2; a2.arg_index = 2; a2.kind = nm::air::AirArgKind::Buffer; a2.location_index = 2; a2.has_location_index = true; a2.address_space = 1; a2.access = 3;
+            nm::air::AirArgMeta a3; a3.arg_index = 3; a3.kind = nm::air::AirArgKind::ThreadPosInGrid;
             ep.inputs = {a0, a1, a2, a3};
             mod.entries.push_back(std::move(ep));
 
-            gm::air::GmAirCompilerOptions air_copts;
+            nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             air_copts.nir_options = &nir_opts;
-            gm::air::GmAirLoweringOptions low_opts;
+            nm::air::NmAirLoweringOptions low_opts;
             low_opts.bindless = true;
             low_opts.local_size_override[0] = 64u;
             low_opts.local_size_override[1] = 1u;
             low_opts.local_size_override[2] = 1u;
-            gm::air::GmAirNirOutput nout = gm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
-            if (nout.status != gm::air::GM_AIR_OK || !nout.nir) {
+            nm::air::NmAirNirOutput nout = nm::air::lower_air_to_nir(air_copts, mod, mod.entries[0], low_opts);
+            if (nout.status != nm::air::NM_AIR_OK || !nout.nir) {
                 std::fprintf(stderr, "FAIL: %s AIR struct GEP lower failed: status=%d msg=%s\n",
                              family_name, static_cast<int>(nout.status), nout.error_detail.c_str());
                 return 1;

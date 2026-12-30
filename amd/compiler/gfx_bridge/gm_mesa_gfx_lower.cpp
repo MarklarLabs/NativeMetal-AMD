@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Copyright (c) 2026, Garnet / NativeMetal-AMD Contributors
 #include "gm_mesa_gfx_internal.h"
-#include "../gm_mesa_nir_opts.h"
-#include "../gm_air_to_nir.h"
+#include "nm_mesa_nir_opts.h"
+#include "nm_air_to_nir.h"
 
-#include "../gm_vertex_fetch.h"
+#include "nm_vertex_fetch.h"
 
 #include <cstdlib>
 
 using namespace gm::gfx_detail;
+using namespace nm::gfx_detail;
 
 namespace gm::gfx_detail {
 
@@ -82,7 +83,7 @@ lower_vs_vertex_inputs(nir_shader *vs_nir,
       const uint32_t attr_idx =
           (loc >= VERT_ATTRIB_GENERIC0) ? static_cast<uint32_t>(loc - VERT_ATTRIB_GENERIC0) : loc;
       const GmVertexAttribute *attr = find_attr(attr_idx);
-      if (!attr || attr->format == GM_VTX_FMT_INVALID) {
+      if (!attr || attr->format == NM_VTX_FMT_INVALID) {
          out_err = "missing or invalid GmVertexAttribute for VS input attribute(" +
                    std::to_string(attr_idx) + ")";
          return false;
@@ -620,6 +621,23 @@ keep_lod_query_coords_live(nir_shader *nir)
    }
 }
 
+static bool
+nir_has_bvh8_ray_traversal(const nir_shader *nir)
+{
+   if (nir->info.ray_queries != 0u)
+      return true;
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type == nir_instr_type_intrinsic &&
+                nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_bvh8_intersect_ray_amd)
+               return true;
+         }
+      }
+   }
+   return false;
+}
+
 void
 run_gfx12_common_nir_backend_passes(nir_shader *nir,
                                     const struct radeon_info *rad_info,
@@ -628,13 +646,15 @@ run_gfx12_common_nir_backend_passes(nir_shader *nir,
                                     unsigned wave_size,
                                     unsigned workgroup_size)
 {
+   const bool has_rt = nir_has_bvh8_ray_traversal(nir);
    NIR_PASS(_, nir, nir_lower_continue_constructs);
    NIR_PASS(_, nir, nir_lower_vars_to_ssa);
    gm_mesa_unroll_private_array_loops(nir);
    if (gm_mesa_opt_env_enabled("GARNET_OPT_LARGE_CONSTANTS", "GARNET_NO_OPT_LARGE_CONSTANTS")) {
       NIR_PASS(_, nir, nir_opt_large_constants, glsl_get_natural_size_align_bytes, 16);
    }
-   NIR_PASS(_, nir, nir_lower_vars_to_scratch, 256,
+   const unsigned scratch_thresh = has_rt ? 64u : 256u;
+   NIR_PASS(_, nir, nir_lower_vars_to_scratch, scratch_thresh,
             glsl_get_natural_size_align_bytes, glsl_get_natural_size_align_bytes);
    NIR_PASS(_, nir, nir_lower_indirect_derefs_to_if_else_trees,
             static_cast<nir_variable_mode>(nir_var_function_temp | nir_var_shader_temp),
@@ -711,7 +731,7 @@ run_gfx12_common_nir_backend_passes(nir_shader *nir,
       for (int iter = 0; loop_progress && iter < 6; ++iter) {
          loop_progress = false;
          NIR_PASS(loop_progress, nir, nir_opt_remove_phis);
-         NIR_PASS(loop_progress, nir, gm_mesa_opt_undef_phi_cycles);
+         NIR_PASS(loop_progress, nir, nm_mesa_opt_undef_phi_cycles);
          NIR_PASS(loop_progress, nir, nir_opt_undef);
          NIR_PASS(loop_progress, nir, nir_opt_peephole_select, &peephole_opts);
          NIR_PASS(loop_progress, nir, nir_opt_copy_prop);
@@ -728,7 +748,7 @@ run_gfx12_common_nir_backend_passes(nir_shader *nir,
          if (unrolled) {
             loop_progress = true;
             NIR_PASS(_, nir, nir_opt_remove_phis);
-            NIR_PASS(_, nir, gm_mesa_opt_undef_phi_cycles);
+            NIR_PASS(_, nir, nm_mesa_opt_undef_phi_cycles);
             NIR_PASS(_, nir, nir_opt_undef);
             NIR_PASS(_, nir, nir_opt_dead_cf);
             NIR_PASS(_, nir, nir_opt_copy_prop);
@@ -751,7 +771,7 @@ run_gfx12_common_nir_backend_passes(nir_shader *nir,
       NIR_PASS(_, nir, nir_opt_peephole_select, &peephole_opts);
       NIR_PASS(_, nir, nir_opt_phi_to_bool);
    }
-   if (!nir->info.internal && nir->info.ray_queries == 0u &&
+   if (!nir->info.internal && !has_rt &&
        gm_mesa_opt_env_enabled("GARNET_OPT_GCM", "GARNET_NO_OPT_GCM") &&
        gm_mesa_nir_shader_has_loops(nir)) {
       NIR_PASS(_, nir, nir_opt_gcm, false);
@@ -974,7 +994,7 @@ run_link_post_varying_cleanup(nir_shader *nir)
       NIR_PASS(_, nir, nir_opt_cse);
       NIR_PASS(progress, nir, nir_opt_algebraic);
       NIR_PASS(progress, nir, nir_lower_pack);
-      NIR_PASS(progress, nir, gm_mesa_opt_undef_phi_cycles);
+      NIR_PASS(progress, nir, nm_mesa_opt_undef_phi_cycles);
       NIR_PASS(progress, nir, nir_opt_undef);
    }
    NIR_PASS(_, nir, nir_opt_dce);
@@ -1029,7 +1049,7 @@ gm_mesa_opt_link_varyings_gfx12(nir_shader *producer_nir,
    NIR_PASS(_, producer_nir, nir_opt_copy_prop);
    NIR_PASS(_, producer_nir, nir_opt_constant_folding);
    NIR_PASS(_, producer_nir, nir_opt_dce);
-   NIR_PASS(_, producer_nir, gm_mesa_opt_undef_phi_cycles);
+   NIR_PASS(_, producer_nir, nm_mesa_opt_undef_phi_cycles);
    NIR_PASS(_, producer_nir, nir_opt_undef);
    NIR_PASS(_, producer_nir, nir_opt_load_store_update_alignments);
    nir_shader_gather_info(producer_nir, nir_shader_get_entrypoint(producer_nir));
@@ -1037,7 +1057,7 @@ gm_mesa_opt_link_varyings_gfx12(nir_shader *producer_nir,
    NIR_PASS(_, consumer_nir, nir_opt_copy_prop);
    NIR_PASS(_, consumer_nir, nir_opt_constant_folding);
    NIR_PASS(_, consumer_nir, nir_opt_dce);
-   NIR_PASS(_, consumer_nir, gm_mesa_opt_undef_phi_cycles);
+   NIR_PASS(_, consumer_nir, nm_mesa_opt_undef_phi_cycles);
    NIR_PASS(_, consumer_nir, nir_opt_undef);
    NIR_PASS(_, consumer_nir, nir_opt_load_store_update_alignments);
    nir_shader_gather_info(consumer_nir, nir_shader_get_entrypoint(consumer_nir));
@@ -1077,14 +1097,14 @@ load_sample_position(nir_builder &b, nir_def *sample_index)
 {
    struct _nir_vulkan_resource_index_indices ri = {};
    nir_def *table = _nir_build_vulkan_resource_index(
-       &b, 1, 32, nir_imm_int(&b, gm::air::kGmStageTableSlot), ri);
+       &b, 1, 32, nir_imm_int(&b, nm::air::kNmStageTableSlot), ri);
    struct _nir_load_ubo_indices li = {};
    li.align_mul = 8;
-   li.range_base = gm::air::kGmStageTableSamplePositionsBase;
+   li.range_base = nm::air::kNmStageTableSamplePositionsBase;
    li.range = 8u * 8u;
    return _nir_build_load_ubo(&b, 2, 32, table,
                               nir_iadd_imm(&b, nir_imul_imm(&b, sample_index, 8),
-                                           gm::air::kGmStageTableSamplePositionsBase), li);
+                                           nm::air::kNmStageTableSamplePositionsBase), li);
 }
 
 bool

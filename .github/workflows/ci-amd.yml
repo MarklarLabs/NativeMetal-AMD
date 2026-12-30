@@ -1,0 +1,71 @@
+name: amd-compiler-ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "amd/**"
+      - "air/**"
+      - "AGENTS.md"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - ".github/workflows/ci-amd.yml"
+  push:
+    branches: [main]
+    paths:
+      - "amd/**"
+      - "air/**"
+      - "AGENTS.md"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - ".github/workflows/ci-amd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amd-compiler-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  amd-hygiene-and-frontend:
+    name: AMD & AIR Hygiene + Standalone ASan/UBSan Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Clang, LLVM, and validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            llvm \
+            make \
+            python3 \
+            python3-yaml \
+            shellcheck
+
+      - name: Validate GitHub YAML files and shell scripts
+        run: |
+          python3 -c '
+          import glob, yaml
+          for path in sorted(glob.glob(".github/**/*.yml", recursive=True)):
+              with open(path, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+          print("YAML syntax OK")
+          '
+          shellcheck -S error air/tools/check-hygiene.sh amd/tools/check-hygiene.sh
+
+      - name: Run AIR and AMD repository hygiene gates
+        run: |
+          bash air/tools/check-hygiene.sh
+          bash amd/tools/check-hygiene.sh
+
+      - name: Run standalone ASan/UBSan AIR parser and bitcode fuzzer
+        run: make -C amd/tests -j"$(nproc)" CXX=clang++ test fuzz

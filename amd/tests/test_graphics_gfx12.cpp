@@ -18,10 +18,10 @@
 #include "gm_mesa_gfx_bridge.h"
 #include "gm_nir_meta_gfx.h"
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
-#include "gm_mtlb_parser.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
+#include "nm_mtlb_parser.h"
 #include "test_ngg_cull_state.h"
 
 #include "amd/common/amdgfxregs.h"
@@ -260,11 +260,11 @@ test_vertex_descriptor_and_divisor(const struct radeon_info &rad,
    opts.vertex_descriptor.layouts[3] = {4, false, GM_VERTEX_STEP_CONSTANT, 0};
 
    opts.vertex_descriptor.attributes = {
-       {0, 0, 0, GM_VTX_FMT_FLOAT3},
-       {1, 0, 12, GM_VTX_FMT_UCHAR4_NORM},
-       {2, 1, 0, GM_VTX_FMT_BGRA8_NORM},
-       {3, 2, 0, GM_VTX_FMT_UINT1010102_NORM},
-       {4, 3, 0, GM_VTX_FMT_HALF2},
+       {0, 0, 0, NM_VTX_FMT_FLOAT3},
+       {1, 0, 12, NM_VTX_FMT_UCHAR4_NORM},
+       {2, 1, 0, NM_VTX_FMT_BGRA8_NORM},
+       {3, 2, 0, NM_VTX_FMT_UINT1010102_NORM},
+       {4, 3, 0, NM_VTX_FMT_HALF2},
    };
 
    GmGfxCompiledPipeline pipe = gm_mesa_compile_graphics_gfx12(vb.shader, fb.shader, &rad, opts);
@@ -278,7 +278,7 @@ test_vertex_descriptor_and_divisor(const struct radeon_info &rad,
    GM_CHECK(!pipe.io_link.metal_y_flip_viewport, "flip_y_in_vs=true disables viewport Y-flip flag");
    GM_CHECK(has_exp_target(pipe.vs.disasm, "prim"), "VS must emit NGG exp prim");
 
-   for (unsigned fmt = GM_VTX_FMT_FLOAT; fmt <= GM_VTX_FMT_FLOATRGB9E5; ++fmt) {
+   for (unsigned fmt = NM_VTX_FMT_FLOAT; fmt <= NM_VTX_FMT_FLOATRGB9E5; ++fmt) {
       nir_builder fetch = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, &nir_opts, "format_vs");
       nir_def *value = emit_load_vs_attr(fetch, 0, 4);
       emit_store_out(fetch, value, 0, VARYING_SLOT_POS);
@@ -286,7 +286,7 @@ test_vertex_descriptor_and_divisor(const struct radeon_info &rad,
       GmGfxCompileOptions single;
       single.family = rad.family;
       single.vertex_descriptor.layouts[0] = {16, false, GM_VERTEX_STEP_PER_VERTEX, 1};
-      single.vertex_descriptor.attributes = {{0, 0, 0, static_cast<GmVertexFormat>(fmt)}};
+      single.vertex_descriptor.attributes = {{0, 0, 0, static_cast<NmVertexFormat>(fmt)}};
       auto compiled = gm_mesa_compile_graphics_gfx12(fetch.shader, nullptr, &rad, single);
       ralloc_free(fetch.shader);
       if (!compiled.ok)
@@ -669,9 +669,9 @@ test_binding_regressions(const struct radeon_info &rad, const nir_shader_compile
 {
    /* Compare functions count from less (1) to never (8); bias and reduction share the words. */
    for (uint32_t compare = 1; compare <= 8; ++compare) {
-      gm::air::GmAirInlineSamplerInfo info;
+      nm::air::NmAirInlineSamplerInfo info;
       const uint64_t raw0 = (uint64_t{compare} << 16) | (uint64_t{2} << 58);
-      gm::air::decode_air_sampler_state(raw0, 0x3E00u /* fp16 1.5 */, info);
+      nm::air::decode_air_sampler_state(raw0, 0x3E00u /* fp16 1.5 */, info);
       GM_CHECK(info.compare_func == compare && info.reduction_mode == 2u && info.lod_bias == 1.5f,
                "constexpr sampler compare/bias/reduction decoding");
    }
@@ -771,25 +771,25 @@ test_binding_regressions(const struct radeon_info &rad, const nir_shader_compile
 bool
 test_tensor_stages(const struct radeon_info &rad, const nir_shader_compiler_options &nir_opts)
 {
-   gm::air::GmAirCompilerOptions copts;
+   nm::air::NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    copts.nir_options = &nir_opts;
-   gm::air::GmAirLoweringOptions lopts;
+   nm::air::NmAirLoweringOptions lopts;
    lopts.bindless = lopts.tier2_argbuf = true;
-   gm::air::AirModule mods[3];
+   nm::air::AirModule mods[3];
    const char *paths[3] = {"fixtures/air_tensor_access.bc", "fixtures/air_tensor_ops.bc", "fixtures/air_tensor_mesh.bc"};
    auto lower = [&](unsigned mod, const char *name) {
       for (const auto &ep : mods[mod].entries)
-         if (ep.func_name == name) return gm::air::lower_air_to_nir(copts, mods[mod], ep, lopts);
-      return gm::air::GmAirNirOutput{};
+         if (ep.func_name == name) return nm::air::lower_air_to_nir(copts, mods[mod], ep, lopts);
+      return nm::air::NmAirNirOutput{};
    };
    std::string err;
    for (unsigned i = 0; i < 3; ++i) {
       std::vector<uint8_t> raw;
-      GM_CHECK(read_file_bytes(paths[i], raw) && gm::air::parse_air_bitcode(raw.data(), raw.size(), mods[i], err) &&
-                  gm::air::parse_air_metadata(mods[i], err), paths[i]);
+      GM_CHECK(read_file_bytes(paths[i], raw) && nm::air::parse_air_bitcode(raw.data(), raw.size(), mods[i], err) &&
+                  nm::air::parse_air_metadata(mods[i], err), paths[i]);
    }
    for (const auto &[mod, name] : {std::pair<unsigned, const char *>{0, "frag"}, {0, "frag_ab"}, {1, "frag_mm"}}) {
-      gm::air::GmAirNirOutput vs = lower(0, "vert"), fs = lower(mod, name);
+      nm::air::NmAirNirOutput vs = lower(0, "vert"), fs = lower(mod, name);
       GM_CHECK(vs.nir && fs.nir, fs.error_detail.c_str());
       GmGfxCompileOptions opts;
       opts.family = rad.family;
@@ -803,7 +803,7 @@ test_tensor_stages(const struct radeon_info &rad, const nir_shader_compiler_opti
                "both stages read tensor data");
    }
    {
-      gm::air::GmAirNirOutput ts = lower(2, "obj_tensor");
+      nm::air::NmAirNirOutput ts = lower(2, "obj_tensor");
       GM_CHECK(ts.nir, ts.error_detail.c_str());
       GmTaskCompileOptions opts;
       opts.family = rad.family;
@@ -815,7 +815,7 @@ test_tensor_stages(const struct radeon_info &rad, const nir_shader_compiler_opti
       GM_CHECK(!task.config.scratch_bytes_per_wave, "the object stage uses scratch memory");
    }
    {
-      gm::air::GmAirNirOutput ms = lower(2, "mesh_tensor"), fs = lower(0, "frag");
+      nm::air::NmAirNirOutput ms = lower(2, "mesh_tensor"), fs = lower(0, "frag");
       GM_CHECK(ms.nir && fs.nir, ms.error_detail.c_str());
       GmMeshCompileOptions opts;
       opts.family = rad.family;
@@ -838,16 +838,16 @@ test_binding_air(const struct radeon_info &rad, const nir_shader_compiler_option
 {
    std::vector<uint8_t> raw;
    GM_CHECK(read_file_bytes(bc, raw), "read air_binding_regressions.bc");
-   gm::air::AirModule mod;
+   nm::air::AirModule mod;
    std::string err;
-   GM_CHECK(gm::air::parse_air_bitcode(raw.data(), raw.size(), mod, err), err.c_str());
-   GM_CHECK(gm::air::parse_air_metadata(mod, err), err.c_str());
+   GM_CHECK(nm::air::parse_air_bitcode(raw.data(), raw.size(), mod, err), err.c_str());
+   GM_CHECK(nm::air::parse_air_metadata(mod, err), err.c_str());
 
-   gm::air::GmAirCompilerOptions copts;
+   nm::air::NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    copts.nir_options = &nir_opts;
    unsigned seen = 0;
    for (const auto &ep : mod.entries) {
-      gm::air::GmAirLoweringOptions lopts;
+      nm::air::NmAirLoweringOptions lopts;
       lopts.bindless = true;
       lopts.tier2_argbuf = true;
       if (ep.func_name == "fs_semantics_parity") {
@@ -863,15 +863,16 @@ test_binding_air(const struct radeon_info &rad, const nir_shader_compiler_option
                  ep.func_name == "imageblock_wrapper_array_oob_kernel" ||
                  ep.func_name == "non_nir_wide_vec10_kernel" ||
                  ep.func_name == "shared_align_clamp_kernel" ||
-                 ep.func_name == "shared_align_keep_b128_kernel") {
+                 ep.func_name == "shared_align_keep_b128_kernel" ||
+                 ep.func_name == "atomic_ro_meta_write_promote_kernel") {
          lopts.local_size_override[0] = 64u;
          lopts.local_size_override[1] = 1u;
          lopts.local_size_override[2] = 1u;
       } else if (ep.func_name == "fs_sample_pos_and_signed_short") {
          lopts.raster_sample_count = 4u;
       }
-      gm::air::GmAirNirOutput out = gm::air::lower_air_to_nir(copts, mod, ep, lopts);
-      GM_CHECK(out.status == gm::air::GM_AIR_OK && out.nir, out.error_detail.c_str());
+      nm::air::NmAirNirOutput out = nm::air::lower_air_to_nir(copts, mod, ep, lopts);
+      GM_CHECK(out.status == nm::air::NM_AIR_OK && out.nir, out.error_detail.c_str());
       unsigned stores = 0, size_queries = 0, lod_queries = 0, level_queries = 0;
       unsigned texel_fetches = 0, texel_fetches_ms = 0, cube_loads = 0, by_six = 0;
       unsigned coh_loads = 0, coh_stores = 0, coh_atomics = 0;
@@ -992,7 +993,7 @@ test_binding_air(const struct radeon_info &rad, const nir_shader_compiler_option
                                    nir_intrinsic_image_array(intr);
                   if (op == nir_intrinsic_vote_all) ++vote_all_ops;
                   if (op == nir_intrinsic_load_ubo &&
-                      nir_intrinsic_range_base(intr) == gm::air::kGmStageTableSamplePositionsBase) {
+                      nir_intrinsic_range_base(intr) == nm::air::kNmStageTableSamplePositionsBase) {
                      ++sample_pos_ubo_loads;
                   }
                   if (op == nir_intrinsic_store_output &&
@@ -1041,10 +1042,10 @@ test_binding_air(const struct radeon_info &rad, const nir_shader_compiler_option
          GM_CHECK(ares.ok && !ares.code.empty(), ("tex_coherence_1d_kernel ACO failed: " + ares.error).c_str());
 
          /* Also verify allow_fp16 == false preserves f16 rounding via f2f16->f2f32 and compiles cleanly. */
-         gm::air::GmAirLoweringOptions lopts_no16 = lopts;
+         nm::air::NmAirLoweringOptions lopts_no16 = lopts;
          lopts_no16.allow_fp16 = false;
-         gm::air::GmAirNirOutput out_no16 = gm::air::lower_air_to_nir(copts, mod, ep, lopts_no16);
-         GM_CHECK(out_no16.status == gm::air::GM_AIR_OK && out_no16.nir, out_no16.error_detail.c_str());
+         nm::air::NmAirNirOutput out_no16 = nm::air::lower_air_to_nir(copts, mod, ep, lopts_no16);
+         GM_CHECK(out_no16.status == nm::air::NM_AIR_OK && out_no16.nir, out_no16.error_detail.c_str());
          unsigned no16_f2f16 = 0u;
          nir_foreach_function_impl (impl, out_no16.nir) {
             nir_foreach_block (blk, impl) {
@@ -1208,11 +1209,26 @@ test_binding_air(const struct radeon_info &rad, const nir_shader_compiler_option
          GM_CHECK(contains(ares.disasm, "ds_read_b128") &&
                       (contains(ares.disasm, "ds_store_b128") || contains(ares.disasm, "ds_write_b128")),
                   ("16B-aligned float4 LDS access must keep b128:\n" + ares.disasm).c_str());
+      } else if (ep.func_name == "atomic_ro_meta_write_promote_kernel") {
+         uint32_t wr_mask = 0u;
+         for (const auto &b : out.meta.bindings) {
+            if (b.kind == nm::air::NM_AIR_BIND_BUFFER_DEVICE &&
+                (b.access & nm::air::NM_AIR_ACCESS_WRITE) != 0u) {
+               wr_mask |= (1u << b.metal_index);
+            }
+         }
+         GM_CHECK(wr_mask == 0x3u,
+                  "atomic RMW and cmpxchg on air.read device buffers must promote reflected access to WRITE");
+         gm_aco_compute_compile_options aopts;
+         aopts.family = rad.family;
+         GmAcoComputeResult ares = gm_mesa_compile_compute_nir_gfx12(out.nir, &rad, aopts);
+         GM_CHECK(ares.ok && !ares.code.empty() && ares.written_buffer_mask == 0x3u,
+                  ("atomic_ro_meta_write_promote_kernel ACO failed: " + ares.error).c_str());
       }
       ralloc_free(out.nir);
       ++seen;
    }
-   GM_CHECK(seen == 21u, "all binding regression entry points");
+   GM_CHECK(seen == 22u, "all binding regression entry points");
    return true;
 }
 
@@ -1227,8 +1243,8 @@ test_prologs_and_epilogs(const struct radeon_info &rad, const nir_shader_compile
       vp.vertex_descriptor.layouts[0] = {16, false, GM_VERTEX_STEP_PER_VERTEX, 1};
       vp.vertex_descriptor.layouts[1] = {4, false, GM_VERTEX_STEP_PER_INSTANCE, 4};
       vp.vertex_descriptor.attributes = {
-          {0, 0, 0, GM_VTX_FMT_FLOAT4},
-          {1, 1, 0, GM_VTX_FMT_BGRA8_NORM},
+          {0, 0, 0, NM_VTX_FMT_FLOAT4},
+          {1, 1, 0, NM_VTX_FMT_BGRA8_NORM},
       };
       gm_aco_compiled_shader prolog = gm_mesa_compile_vs_prolog_gfx12(&rad, vp);
       GM_CHECK(prolog.ok && !prolog.code.empty(), prolog.error.c_str());
@@ -1400,53 +1416,53 @@ test_meta_gfx_shaders(enum radeon_family family)
       nir_shader_compiler_options nir_opts = {};
       GM_CHECK(gm_mesa_init_gfx12_target(family, &rad, &nir_opts), "init target for amp_id");
 
-      gm::air::AirModule mod;
-      gm::air::AirType t_void; t_void.kind = gm::air::TypeKind::Void;
-      gm::air::AirType t_i32;  t_i32.kind = gm::air::TypeKind::Integer; t_i32.bit_width = 32;
-      gm::air::AirType t_f32;  t_f32.kind = gm::air::TypeKind::Float;
-      gm::air::AirType t_v4f;  t_v4f.kind = gm::air::TypeKind::Vector; t_v4f.elem_type = 2; t_v4f.count = 4;
+      nm::air::AirModule mod;
+      nm::air::AirType t_void; t_void.kind = nm::air::TypeKind::Void;
+      nm::air::AirType t_i32;  t_i32.kind = nm::air::TypeKind::Integer; t_i32.bit_width = 32;
+      nm::air::AirType t_f32;  t_f32.kind = nm::air::TypeKind::Float;
+      nm::air::AirType t_v4f;  t_v4f.kind = nm::air::TypeKind::Vector; t_v4f.elem_type = 2; t_v4f.count = 4;
       mod.types = {t_void, t_i32, t_f32, t_v4f};
       mod.values.emplace_back(); /* reserve 0 */
 
-      gm::air::AirFunction vs_fn;
+      nm::air::AirFunction vs_fn;
       vs_fn.name = "amp_id_vs";
       vs_fn.is_declaration = false;
       vs_fn.arg_type_ids = {1u};
-      gm::air::AirValueRef vr;
-      vr.kind = gm::air::ValueKind::Argument; vr.index = 0; vr.type_id = 1u;
+      nm::air::AirValueRef vr;
+      vr.kind = nm::air::ValueKind::Argument; vr.index = 0; vr.type_id = 1u;
       const uint32_t amp_vid = static_cast<uint32_t>(mod.values.size());
       mod.values.push_back(vr);
       vs_fn.arg_value_ids = {amp_vid};
-      gm::air::AirBasicBlock bb;
-      gm::air::AirInst ret;
-      ret.kind = gm::air::InstKind::Ret;
+      nm::air::AirBasicBlock bb;
+      nm::air::AirInst ret;
+      ret.kind = nm::air::InstKind::Ret;
       ret.type_id = 1u;
       ret.operands.push_back(amp_vid);
       bb.insts.push_back(ret);
       vs_fn.blocks.push_back(bb);
       mod.functions.push_back(vs_fn);
 
-      gm::air::AirEntryPointMeta ep;
+      nm::air::AirEntryPointMeta ep;
       ep.func_name = "amp_id_vs";
       ep.func_val_id = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirValueRef fvr;
-      fvr.kind = gm::air::ValueKind::Function; fvr.index = 0;
+      nm::air::AirValueRef fvr;
+      fvr.kind = nm::air::ValueKind::Function; fvr.index = 0;
       mod.values.push_back(fvr);
-      ep.stage = gm::air::AirStage::Vertex;
-      gm::air::AirArgMeta am;
+      ep.stage = nm::air::AirStage::Vertex;
+      nm::air::AirArgMeta am;
       am.arg_index = 0u;
-      am.kind = gm::air::AirArgKind::AmplificationId;
+      am.kind = nm::air::AirArgKind::AmplificationId;
       ep.inputs.push_back(am);
-      gm::air::AirOutputMeta om;
-      om.kind = gm::air::AirOutputKind::Layer;
+      nm::air::AirOutputMeta om;
+      om.kind = nm::air::AirOutputKind::Layer;
       om.struct_elem_index = 0u;
       ep.outputs.push_back(om);
 
-      gm::air::GmAirCompilerOptions acopts;
+      nm::air::NmAirCompilerOptions acopts = gm_mesa_make_amd_air_compiler_options(nullptr);
       acopts.nir_options = &nir_opts;
-      gm::air::GmAirLoweringOptions alopts;
-      gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(acopts, mod, ep, alopts);
-      GM_CHECK(lowered.status == gm::air::GM_AIR_OK && lowered.nir != nullptr,
+      nm::air::NmAirLoweringOptions alopts;
+      nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(acopts, mod, ep, alopts);
+      GM_CHECK(lowered.status == nm::air::NM_AIR_OK && lowered.nir != nullptr,
                lowered.error_detail.c_str());
       GM_CHECK(lowered.meta.uses_stage_table, "amplification_id must mark uses_stage_table=true");
       bool saw_amp_offset = false;
@@ -1457,7 +1473,7 @@ test_meta_gfx_shaders(enum radeon_family family)
                nir_intrinsic_instr *intr = nir_instr_as_intrinsic(ins);
                if (intr->intrinsic == nir_intrinsic_load_ubo &&
                    nir_src_is_const(intr->src[1]) &&
-                   nir_src_as_uint(intr->src[1]) == gm::air::kGmStageTableAmplificationIdBase) {
+                   nir_src_as_uint(intr->src[1]) == nm::air::kNmStageTableAmplificationIdBase) {
                   saw_amp_offset = true;
                }
             }
@@ -1478,44 +1494,44 @@ test_meta_gfx_shaders(enum radeon_family family)
    }
    {
       /* air.amplification_count: loads Stage Table offset 468 clamped to >= 1 in VS;
-       * fails closed with GM_AIR_ERR_UNSUPPORTED_STAGE in Compute. */
-      gm::air::AirModule mod;
-      gm::air::AirType t_i32;
-      t_i32.kind = gm::air::TypeKind::Integer; t_i32.bit_width = 32;
+       * fails closed with NM_AIR_ERR_UNSUPPORTED_STAGE in Compute. */
+      nm::air::AirModule mod;
+      nm::air::AirType t_i32;
+      t_i32.kind = nm::air::TypeKind::Integer; t_i32.bit_width = 32;
       mod.types.push_back(t_i32);
       mod.values.emplace_back();
-      gm::air::AirValueRef arg0;
-      arg0.kind = gm::air::ValueKind::Argument; arg0.type_id = 0; arg0.index = 0;
+      nm::air::AirValueRef arg0;
+      arg0.kind = nm::air::ValueKind::Argument; arg0.type_id = 0; arg0.index = 0;
       uint32_t arg0_vid = static_cast<uint32_t>(mod.values.size());
       mod.values.push_back(arg0);
 
-      gm::air::AirFunction fn;
+      nm::air::AirFunction fn;
       fn.name = "amp_cnt_vs";
       fn.is_declaration = false;
       fn.arg_type_ids = {0};
       fn.arg_value_ids = {arg0_vid};
-      gm::air::AirBasicBlock bb;
-      gm::air::AirInst ret;
-      ret.kind = gm::air::InstKind::Ret;
+      nm::air::AirBasicBlock bb;
+      nm::air::AirInst ret;
+      ret.kind = nm::air::InstKind::Ret;
       ret.type_id = 0;
       ret.operands = {arg0_vid};
       bb.insts.push_back(ret);
       fn.blocks.push_back(bb);
       mod.functions.push_back(fn);
 
-      gm::air::AirEntryPointMeta ep;
+      nm::air::AirEntryPointMeta ep;
       ep.func_name = "amp_cnt_vs";
       ep.func_val_id = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirValueRef fvr;
-      fvr.kind = gm::air::ValueKind::Function; fvr.index = 0;
+      nm::air::AirValueRef fvr;
+      fvr.kind = nm::air::ValueKind::Function; fvr.index = 0;
       mod.values.push_back(fvr);
-      ep.stage = gm::air::AirStage::Vertex;
-      gm::air::AirArgMeta am;
+      ep.stage = nm::air::AirStage::Vertex;
+      nm::air::AirArgMeta am;
       am.arg_index = 0u;
-      am.kind = gm::air::AirArgKind::AmplificationCount;
+      am.kind = nm::air::AirArgKind::AmplificationCount;
       ep.inputs.push_back(am);
-      gm::air::AirOutputMeta om;
-      om.kind = gm::air::AirOutputKind::Layer;
+      nm::air::AirOutputMeta om;
+      om.kind = nm::air::AirOutputKind::Layer;
       om.struct_elem_index = 0u;
       ep.outputs.push_back(om);
 
@@ -1523,11 +1539,11 @@ test_meta_gfx_shaders(enum radeon_family family)
       nir_shader_compiler_options nir_opts = {};
       GM_CHECK(gm_mesa_init_gfx12_target(CHIP_GFX1200, &rad, &nir_opts),
                "init_gfx12_target failed for amplification_count test");
-      gm::air::GmAirCompilerOptions acopts;
+      nm::air::NmAirCompilerOptions acopts = gm_mesa_make_amd_air_compiler_options(nullptr);
       acopts.nir_options = &nir_opts;
-      gm::air::GmAirLoweringOptions alopts;
-      gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(acopts, mod, ep, alopts);
-      GM_CHECK(lowered.status == gm::air::GM_AIR_OK && lowered.nir != nullptr,
+      nm::air::NmAirLoweringOptions alopts;
+      nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(acopts, mod, ep, alopts);
+      GM_CHECK(lowered.status == nm::air::NM_AIR_OK && lowered.nir != nullptr,
                lowered.error_detail.c_str());
       bool saw_cnt_offset = false;
       nir_foreach_function_impl (impl, lowered.nir) {
@@ -1537,7 +1553,7 @@ test_meta_gfx_shaders(enum radeon_family family)
                nir_intrinsic_instr *intr = nir_instr_as_intrinsic(ins);
                if (intr->intrinsic == nir_intrinsic_load_ubo &&
                    nir_src_is_const(intr->src[1]) &&
-                   nir_src_as_uint(intr->src[1]) == gm::air::kGmStageTableAmplificationCountBase) {
+                   nir_src_as_uint(intr->src[1]) == nm::air::kNmStageTableAmplificationCountBase) {
                   saw_cnt_offset = true;
                }
             }
@@ -1546,9 +1562,9 @@ test_meta_gfx_shaders(enum radeon_family family)
       GM_CHECK(saw_cnt_offset, "amplification_count must emit load_ubo at offset 468");
       ralloc_free(lowered.nir);
 
-      ep.stage = gm::air::AirStage::Compute;
-      gm::air::GmAirNirOutput bad_cs = gm::air::lower_air_to_nir(acopts, mod, ep, alopts);
-      GM_CHECK(bad_cs.status == gm::air::GM_AIR_ERR_UNSUPPORTED_STAGE && bad_cs.nir == nullptr,
+      ep.stage = nm::air::AirStage::Compute;
+      nm::air::NmAirNirOutput bad_cs = nm::air::lower_air_to_nir(acopts, mod, ep, alopts);
+      GM_CHECK(bad_cs.status == nm::air::NM_AIR_ERR_UNSUPPORTED_STAGE && bad_cs.nir == nullptr,
                "amplification_count must fail closed in compute stage");
    }
    return true;
@@ -1640,7 +1656,7 @@ test_sample_positions_and_order(const struct radeon_info &rad, const nir_shader_
    }
    /* A color input reads its descriptor from the reserved area of the stage table; a slot without a
     * place in the table reads none. */
-   for (uint32_t slot : {gm::air::kGmFbFetchSlotBase, gm::air::kGmFbFetchSlotBase + 7u, 300u}) {
+   for (uint32_t slot : {nm::air::kNmFbFetchSlotBase, nm::air::kNmFbFetchSlotBase + 7u, 300u}) {
       nir_builder fb = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, &nir_opts, "color_input_fs");
       struct _nir_vulkan_resource_index_indices ri = {};
       nir_def *handle = _nir_build_vulkan_resource_index(
@@ -1666,7 +1682,7 @@ test_sample_positions_and_order(const struct radeon_info &rad, const nir_shader_
       ralloc_free(fb.shader);
       GM_CHECK(pipe.ok, pipe.error.c_str());
       const bool bound = slot != 300u;
-      const char *where = slot == gm::air::kGmFbFetchSlotBase ? "0x1d00" : "0x1de0"; /* 7424 and 7648 of 8192 */
+      const char *where = slot == nm::air::kNmFbFetchSlotBase ? "0x1d00" : "0x1de0"; /* 7424 and 7648 of 8192 */
       GM_CHECK(contains(pipe.fs.disasm, "s_load_dwordx8") == bound, "descriptor load");
       GM_CHECK(!bound || contains(pipe.fs.disasm, where), "descriptor offset inside the table");
    }
@@ -1686,9 +1702,9 @@ test_metallib_corpus(const fs::path &dir,
    out_fs_compiled = 0;
    out_pairs_compiled = 0;
 
-   gm::air::GmAirCompilerOptions air_copts;
+   nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    air_copts.nir_options = &nir_opts;
-   gm::air::GmAirLoweringOptions air_lopts;
+   nm::air::NmAirLoweringOptions air_lopts;
    air_lopts.allow_fp16 = true;
    air_lopts.bindless = true;
 
@@ -1703,9 +1719,9 @@ test_metallib_corpus(const fs::path &dir,
       std::vector<uint8_t> raw;
       if (!read_file_bytes(lib_path, raw))
          continue;
-      gm::air::MtlbArchive archive;
+      nm::air::MtlbArchive archive;
       std::string err;
-      if (!gm::air::parse_mtlb(raw.data(), raw.size(), false, archive, err))
+      if (!nm::air::parse_mtlb(raw.data(), raw.size(), false, archive, err))
          continue;
 
       std::vector<std::pair<std::string, nir_shader *>> vs_list;
@@ -1716,30 +1732,30 @@ test_metallib_corpus(const fs::path &dir,
             continue;
          if (!fn.has_bitcode || !fn.bitcode_ptr || fn.bitcode_size == 0)
             continue;
-         gm::air::AirModule mod;
-         if (!gm::air::parse_air_bitcode(fn.bitcode_ptr, fn.bitcode_size, mod, err))
+         nm::air::AirModule mod;
+         if (!nm::air::parse_air_bitcode(fn.bitcode_ptr, fn.bitcode_size, mod, err))
             continue;
-         if (!gm::air::parse_air_metadata(mod, err))
+         if (!nm::air::parse_air_metadata(mod, err))
             continue;
          for (const auto &ep : mod.entries) {
             if (ep.func_name != fn.name)
                continue;
-            if (ep.stage != gm::air::AirStage::Vertex && ep.stage != gm::air::AirStage::Fragment)
+            if (ep.stage != nm::air::AirStage::Vertex && ep.stage != nm::air::AirStage::Fragment)
                continue;
-            gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(air_copts, mod, ep, air_lopts);
-            if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir)
+            nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(air_copts, mod, ep, air_lopts);
+            if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir)
                continue;
 
             /* Build a matching default vertex descriptor for any [[stage_in]] VS inputs. */
             GmGfxCompileOptions gopts;
             gopts.family = rad.family;
-            if (ep.stage == gm::air::AirStage::Vertex) {
+            if (ep.stage == nm::air::AirStage::Vertex) {
                uint32_t off = 0;
                for (const auto &arg : ep.inputs) {
-                  if (arg.kind != gm::air::AirArgKind::VertexInput)
+                  if (arg.kind != nm::air::AirArgKind::VertexInput)
                      continue;
                   const uint32_t loc = arg.has_location_index ? arg.location_index : 0u;
-                  gopts.vertex_descriptor.attributes.push_back({loc, 0, off, GM_VTX_FMT_FLOAT4});
+                  gopts.vertex_descriptor.attributes.push_back({loc, 0, off, NM_VTX_FMT_FLOAT4});
                   off += 16u;
                }
                gopts.vertex_descriptor.layouts[0] = {off ? off : 16u, false, GM_VERTEX_STEP_PER_VERTEX, 1};
@@ -1770,7 +1786,7 @@ test_metallib_corpus(const fs::path &dir,
             }
          }
          for (uint32_t a = 0; a < max_loc; ++a)
-            gopts.vertex_descriptor.attributes.push_back({a, 0, a * 16u, GM_VTX_FMT_FLOAT4});
+            gopts.vertex_descriptor.attributes.push_back({a, 0, a * 16u, NM_VTX_FMT_FLOAT4});
          gopts.vertex_descriptor.layouts[0] = {std::max(16u, max_loc * 16u), false,
                                                GM_VERTEX_STEP_PER_VERTEX, 1};
 
@@ -1806,7 +1822,7 @@ test_metallib_corpus(const fs::path &dir,
             }
          }
          for (uint32_t a = 0; a < max_loc; ++a)
-            gopts.vertex_descriptor.attributes.push_back({a, 0, a * 16u, GM_VTX_FMT_FLOAT4});
+            gopts.vertex_descriptor.attributes.push_back({a, 0, a * 16u, NM_VTX_FMT_FLOAT4});
          gopts.vertex_descriptor.layouts[0] = {std::max(16u, max_loc * 16u), false,
                                                GM_VERTEX_STEP_PER_VERTEX, 1};
          GmGfxCompiledPipeline pipe =

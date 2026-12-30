@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "gm_mesa_aco_internal.h"
-#include "../gm_air_to_nir.h"
+#include "nm_air_to_nir.h"
 
 using namespace gm::aco_detail;
 
@@ -21,7 +21,7 @@ gm_mesa_build_gfx12_compute_args(const nir_shader *nir,
 
    const bool compact_inline =
        gm_mesa_opt_env_enabled("GARNET_COMPACT_INLINE_SLOTS", "GARNET_NO_COMPACT_INLINE_SLOTS");
-   static constexpr uint32_t kAllBufferSlotsMask = (1u << gm::air::kGmStageTableSlot) - 1u;
+   static constexpr uint32_t kAllBufferSlotsMask = (1u << nm::air::kNmStageTableSlot) - 1u;
    uint32_t used_buf_mask = 0;
    uint32_t live_buf_mask = 0;
    uint32_t written_buf_mask = 0;
@@ -41,12 +41,12 @@ gm_mesa_build_gfx12_compute_args(const nir_shader *nir,
       if (desc_set == 0u) {
          if (nir_src_is_const(nir_src_for_ssa(slot))) {
             const uint32_t s = nir_src_as_uint(nir_src_for_ssa(slot));
-            if (s < gm::air::kGmStageTableSlot) {
+            if (s < nm::air::kNmStageTableSlot) {
                live_buf_mask |= (1u << s);
                if (is_write)
                   written_buf_mask |= (1u << s);
                const uint32_t max_slot =
-                   compact_inline ? gm::air::kGmStageTableSlot : kGmGfx12MaxInlineBuffers;
+                   compact_inline ? nm::air::kNmStageTableSlot : kGmGfx12MaxInlineBuffers;
                if (allow_inline && s < max_slot && enable_inline_buffers) {
                   used_buf_mask |= (1u << s);
                   return;
@@ -168,7 +168,7 @@ gm_mesa_build_gfx12_compute_args(const nir_shader *nir,
 
    /* s[4:15]: Up to 6 inline 64-bit buffer VAs compacted from lowest used slots (0..30) */
    uint8_t n_inline = 0;
-   for (uint32_t s = 0; s < gm::air::kGmStageTableSlot; ++s) {
+   for (uint32_t s = 0; s < nm::air::kNmStageTableSlot; ++s) {
       if ((used_buf_mask & (1u << s)) == 0u)
          continue;
       if (n_inline < kGmGfx12MaxInlineBuffers) {
@@ -665,10 +665,10 @@ gm_mesa_lower_stage_table_descriptors_ex(nir_shader *nir,
             uint32_t s = nir_src_as_uint(nir_src_for_ssa(slot));
             uint32_t off = (s >= kTexSlotBase && s < kSamplerSlotBase)
                                ? (kTexDescBase + (s - kTexSlotBase) * 32u)
-                           : (s >= gm::air::kGmFbFetchSlotBase && s < gm::air::kGmFbFetchSlotBase + 8u)
-                               ? (gm::air::kGmStageTableColorFetchBase + (s - gm::air::kGmFbFetchSlotBase) * 32u)
+                           : (s >= nm::air::kNmFbFetchSlotBase && s < nm::air::kNmFbFetchSlotBase + 8u)
+                               ? (nm::air::kNmStageTableColorFetchBase + (s - nm::air::kNmFbFetchSlotBase) * 32u)
                                : (kExtDescBase + s * 32u);
-            if (off + 32u > gm::air::kGmStageTableAllocBytes)
+            if (off + 32u > nm::air::kNmStageTableAllocBytes)
                return nir_imm_zero(&b, comps, 32); /* a null descriptor, never memory past the table */
             byte_off = nir_imm_int(&b, off);
          } else {

@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * Standalone C++20 ABI lock, Debug NIR validation, hoisted wave-size policy,
+ * Standalone ABI lock, Debug NIR validation, hoisted wave-size policy,
  * and ACO GFX1200/GFX1201 codegen verification test (zero libvtn / zero SPIR-V).
  */
 

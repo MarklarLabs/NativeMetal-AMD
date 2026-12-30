@@ -3,9 +3,9 @@
 //
 // Tensor kernels, run on the host against plain loops: every address the lowered shader forms has
 // to land in the registered tensors, and every result has to match.
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
 #include "gm_mesa_aco_bridge.h"
 #include "nir_group_eval.h"
 
@@ -146,7 +146,7 @@ private:
 
 struct Suite {
     int &pass, &fail;
-    gm::air::AirModule mod;
+    nm::air::AirModule mod;
     struct radeon_info info = {};
     nir_shader_compiler_options nir_options = {};
     uint32_t last_shared_size = 0;
@@ -162,8 +162,8 @@ struct Suite {
         const std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(f), {});
         std::string err;
         return check(gm_mesa_init_gfx12_target(CHIP_GFX1200, &info, &nir_options) &&
-                         gm::air::parse_air_bitcode(bytes.data(), bytes.size(), mod, err) &&
-                         gm::air::parse_air_metadata(mod, err),
+                         nm::air::parse_air_bitcode(bytes.data(), bytes.size(), mod, err) &&
+                         nm::air::parse_air_metadata(mod, err),
                      std::string(path) + ": " + err);
     }
 
@@ -174,15 +174,15 @@ struct Suite {
              const std::vector<uint8_t> *payload = nullptr) {
         for (const auto &entry : mod.entries) {
             if (entry.func_name != name) continue;
-            gm::air::GmAirCompilerOptions copts;
+            nm::air::NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             copts.nir_options = &nir_options;
-            gm::air::GmAirLoweringOptions lopts;
+            nm::air::NmAirLoweringOptions lopts;
             lopts.bindless = lopts.tier2_argbuf = true;
-            if (entry.stage == gm::air::AirStage::Compute) {
+            if (entry.stage == nm::air::AirStage::Compute) {
                 lopts.local_size_override[0] = threads;
                 lopts.local_size_override[1] = lopts.local_size_override[2] = 1;
             }
-            auto lowered = gm::air::lower_air_to_nir(copts, mod, entry, lopts);
+            auto lowered = nm::air::lower_air_to_nir(copts, mod, entry, lopts);
             if (!check(lowered.nir != nullptr, std::string(name) + ": " + lowered.error_detail)) return false;
             last_shared_size = lowered.nir->info.shared_size;
             last_lds_size = 0;
@@ -196,7 +196,7 @@ struct Suite {
                         return check(false, std::string(name) + " group " + std::to_string(x) + "," +
                                                 std::to_string(y) + ": " + eval.error);
             if (inspect) inspect(eval);
-            if (entry.stage != gm::air::AirStage::Compute) return true;
+            if (entry.stage != nm::air::AirStage::Compute) return true;
             gm_aco_compute_compile_options aco;
             aco.family = info.family;
             const auto shader = gm_mesa_compile_compute_nir_gfx12(lowered.nir, &info, aco);
@@ -212,11 +212,11 @@ struct Suite {
     void reject(const char *name, const char *why) {
         for (const auto &entry : mod.entries) {
             if (entry.func_name != name) continue;
-            gm::air::GmAirCompilerOptions copts;
+            nm::air::NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             copts.nir_options = &nir_options;
-            gm::air::GmAirLoweringOptions lopts;
+            nm::air::NmAirLoweringOptions lopts;
             lopts.bindless = lopts.tier2_argbuf = true;
-            const auto lowered = gm::air::lower_air_to_nir(copts, mod, entry, lopts);
+            const auto lowered = nm::air::lower_air_to_nir(copts, mod, entry, lopts);
             check(!lowered.nir && lowered.error_detail.find(why) != std::string::npos,
                   std::string(name) + " has to be rejected: " + lowered.error_detail);
             return;

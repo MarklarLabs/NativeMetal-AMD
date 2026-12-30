@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "gm_mesa_aco_internal.h"
-#include "../gm_mesa_nir_opts.h"
+#include "nm_mesa_nir_opts.h"
 #include <cstdlib>
 #include <unordered_set>
 
@@ -699,7 +699,7 @@ run_compute_loop_unroll_opt(nir_shader *nir)
    for (int iter = 0; loop_progress && iter < 8; ++iter) {
       loop_progress = false;
       NIR_PASS(loop_progress, nir, nir_opt_remove_phis);
-      NIR_PASS(loop_progress, nir, gm_mesa_opt_undef_phi_cycles);
+      NIR_PASS(loop_progress, nir, nm_mesa_opt_undef_phi_cycles);
       NIR_PASS(loop_progress, nir, nir_opt_undef);
       NIR_PASS(loop_progress, nir, nir_opt_peephole_select, &peephole_opts);
       NIR_PASS(loop_progress, nir, nir_opt_copy_prop);
@@ -718,7 +718,7 @@ run_compute_loop_unroll_opt(nir_shader *nir)
       if (unrolled) {
          loop_progress = true;
          NIR_PASS(_, nir, nir_opt_remove_phis);
-         NIR_PASS(_, nir, gm_mesa_opt_undef_phi_cycles);
+         NIR_PASS(_, nir, nm_mesa_opt_undef_phi_cycles);
          NIR_PASS(_, nir, nir_opt_undef);
          NIR_PASS(_, nir, nir_opt_dead_cf);
          NIR_PASS(_, nir, nir_opt_copy_prop);
@@ -938,6 +938,23 @@ select_private_array_loops(struct exec_list *list)
    }
 }
 
+static bool
+nir_has_bvh8_ray_traversal(const nir_shader *nir)
+{
+   if (nir->info.ray_queries != 0u)
+      return true;
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
+            if (instr->type == nir_instr_type_intrinsic &&
+                nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_bvh8_intersect_ray_amd)
+               return true;
+         }
+      }
+   }
+   return false;
+}
+
 /* Unroll loops that index private arrays (cooperative tensors and convolution register
  * tiles above all) while the arrays are still variables. Afterwards constant elements
  * split/shrink into SSA registers; any array that still has a variable index moves to
@@ -947,7 +964,8 @@ gm_mesa_unroll_private_array_loops(nir_shader *nir)
 {
    const char *no_unroll_env = std::getenv("GARNET_NO_LOOP_UNROLL");
    if (nir->info.internal || !nir->options || !nir->options->max_unroll_iterations ||
-       (no_unroll_env && std::strcmp(no_unroll_env, "1") == 0))
+       (no_unroll_env && std::strcmp(no_unroll_env, "1") == 0) ||
+       nir_has_bvh8_ray_traversal(nir))
       return;
    bool has_array = false;
    nir_foreach_function_impl (impl, nir) {
@@ -957,14 +975,6 @@ gm_mesa_unroll_private_array_loops(nir_shader *nir)
             continue;
          glsl_get_natural_size_align_bytes(var->type, &size, &align);
          has_array |= size >= 64;
-      }
-      /* Traversal loops manage their stacks themselves. */
-      nir_foreach_block (block, impl) {
-         nir_foreach_instr (instr, block) {
-            if (instr->type == nir_instr_type_intrinsic &&
-                nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_bvh8_intersect_ray_amd)
-               return;
-         }
       }
    }
    if (!has_array)
@@ -992,7 +1002,7 @@ gm_mesa_unroll_private_array_loops(nir_shader *nir)
       NIR_PASS(progress, nir, nir_opt_if, nir_opt_if_optimize_phi_true_false);
       NIR_PASS(progress, nir, nir_opt_loop);
       NIR_PASS(progress, nir, nir_opt_remove_phis);
-      NIR_PASS(progress, nir, gm_mesa_opt_undef_phi_cycles);
+      NIR_PASS(progress, nir, nm_mesa_opt_undef_phi_cycles);
       NIR_PASS(progress, nir, opt_phi_web_single_val);
       NIR_PASS(progress, nir, nir_opt_undef);
       NIR_PASS(progress, nir, nir_opt_peephole_select, &priv_peephole);
@@ -1047,6 +1057,11 @@ gm_mesa_compile_compute_nir(nir_shader *nir,
       }
    }
 
+   /* Preserve RT status across nir_shader_gather_info() (called inside
+    * ac_nir_choose_subgroup_size), which resets shader->info.ray_queries to 0
+    * once gm_mesa_lower_ray_queries_gfx12() replaces ray_query vars. */
+   const bool has_rt = rt_res.lowered_ray_queries || nir_has_bvh8_ray_traversal(nir);
+
    /* 2. Lower shader_temp globals to function_temp and split struct vars prior to wave-size selection. */
    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
    NIR_PASS(_, nir, nir_split_struct_vars, nir_var_function_temp | nir_var_shader_temp);
@@ -1099,7 +1114,7 @@ gm_mesa_compile_compute_nir(nir_shader *nir,
     *   GARNET_GFX12_CS_PRIVATE_STACK_OPT=2 -> promote all 64..512 B arrays */
    auto should_promote_priv_stack_to_lds = [&](const nir_shader *s) -> bool {
       if (rad_info->gfx_level < GFX12 || !opts.gfx12_cs_private_stack_opt ||
-          s->info.internal || s->info.ray_queries != 0u ||
+          s->info.internal || has_rt ||
           s->info.workgroup_size_variable ||
           !gm_mesa_opt_env_enabled("GARNET_GFX12_CS_PRIVATE_STACK_OPT",
                                    "GARNET_NO_GFX12_CS_PRIVATE_STACK_OPT")) {
@@ -1205,7 +1220,8 @@ gm_mesa_compile_compute_nir(nir_shader *nir,
          NIR_PASS(_, s, nir_lower_indirect_derefs_to_if_else_trees,
                   nir_var_shader_temp, UINT32_MAX);
       } else {
-         NIR_PASS(_, s, nir_lower_vars_to_scratch, 256,
+         const unsigned scratch_thresh = has_rt ? 64u : 256u;
+         NIR_PASS(_, s, nir_lower_vars_to_scratch, scratch_thresh,
                   glsl_get_natural_size_align_bytes, glsl_get_natural_size_align_bytes);
          NIR_PASS(_, s, nir_lower_indirect_derefs_to_if_else_trees,
                   static_cast<nir_variable_mode>(nir_var_function_temp | nir_var_shader_temp),
@@ -1337,13 +1353,13 @@ gm_mesa_compile_compute_nir(nir_shader *nir,
       peephole_opts.expensive_alu_ok = true;
       peephole_opts.discard_ok = true;
       NIR_PASS(_, nir, nir_opt_dead_cf);
-      NIR_PASS(_, nir, gm_mesa_opt_undef_phi_cycles);
+      NIR_PASS(_, nir, nm_mesa_opt_undef_phi_cycles);
       NIR_PASS(_, nir, nir_opt_undef);
       NIR_PASS(_, nir, nir_opt_peephole_select, &peephole_opts);
       NIR_PASS(_, nir, nir_opt_phi_to_bool);
       NIR_PASS(_, nir, nir_opt_phi_precision);
    }
-   if (!nir->info.internal && nir->info.ray_queries == 0u &&
+   if (!nir->info.internal && !has_rt &&
        gm_mesa_opt_env_enabled("GARNET_OPT_GCM", "GARNET_NO_OPT_GCM") &&
        gm_mesa_nir_shader_has_loops(nir)) {
       NIR_PASS(_, nir, nir_opt_gcm, false);

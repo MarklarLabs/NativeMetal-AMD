@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: MIT
  *
- * C++20 bridge between Garnet's native Metal compiler frontend and Mesa 27's
+ * C++ bridge between Garnet's native Metal compiler frontend and Mesa 27's
  * standalone zero-libvtn NIR/ACO static libraries.
  */
 
@@ -16,8 +16,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
+
+#include "nm_air_to_nir.h"
 
 /* Mesa headers manage their own extern "C" linkage and include C++ helpers. */
 #include "compiler/glsl_types.h"
@@ -32,7 +35,7 @@
 #include "amd/compiler/aco_shader_info.h"
 
 /*
- * Compile-time C++20 <-> Mesa C struct layout ABI lock.
+ * Compile-time C++ <-> Mesa C struct layout ABI lock.
  * Any drift in HAVE_FUNC_ATTRIBUTE_PACKED, endianness, or Mesa struct layout
  * fails compilation immediately instead of silently corrupting NIR IR.
  */
@@ -230,7 +233,7 @@ struct gm_aco_compiled_shader {
    uint32_t tidig_comp_cnt = 2u;
    /* True whenever lowered NIR queries nir_intrinsic_get_ssbo_size, including
     * buffer == nullptr lowering; the runtime must allocate the full stage-table
-    * slot so buffer lengths at kGmStageTableBufferLengthBase (+512) are valid. */
+    * slot so buffer lengths at kNmStageTableBufferLengthBase (+512) are valid. */
    bool uses_buffer_lengths = false;
    /* Memory reached through pointers or resource IDs loaded from memory. */
    bool reads_memory_pointers = false;
@@ -351,6 +354,37 @@ bool gm_mesa_coalesce_shared_b128_gfx12(nir_shader *nir);
 void gm_mesa_unroll_private_array_loops(nir_shader *nir);
 
 /*
+ * Whether GARNET_PARTIAL_TG_1D_TILES=1 forces [256,1,1] grid tiles for ragged
+ * partition-oblivious dispatches instead of preserving 2D/wave-aligned shapes.
+ */
+inline bool gm_mesa_partial_tg_force_1d_tiles() noexcept
+{
+   const char *env = std::getenv("GARNET_PARTIAL_TG_1D_TILES");
+   return env && std::strcmp(env, "1") == 0;
+}
+
+/*
+ * Populate backend-neutral NmAirCompilerOptions with AMD GFX12 defaults:
+ * Wave64 default compute width, 64 KiB LDS, hardware WMMA 16x16 Wave32,
+ * AMD BVH8 RT intrinsics, and the GARNET_PARTIAL_TG_1D_TILES=1 override.
+ */
+inline nm::air::NmAirCompilerOptions gm_mesa_make_amd_air_compiler_options(
+    const struct nir_shader_compiler_options *nir_options)
+{
+   nm::air::NmAirCompilerOptions opts{};
+   opts.nir_options = nir_options;
+   opts.max_shared_memory_bytes = 65536u;
+   opts.default_wave_size = 64u;
+   opts.simdgroup_wave_size = 32u;
+   opts.widen_io_to_32 = true;
+   opts.widen_f16_derivs = true;
+   opts.matrix_policy = nm::air::NM_MATRIX_AMD_WMMA_16X16_W32;
+   opts.use_amd_rt_intrinsics = true;
+   opts.partial_tg_force_1d_tiles = gm_mesa_partial_tg_force_1d_tiles();
+   return opts;
+}
+
+/*
  * Analyze whether a compute NIR shader is partition-oblivious (no shared memory,
  * no barriers, no subgroup/quad ops, no local/workgroup-id or workgroup-size
  * dependence) so ragged dispatches do not have to follow the caller's threadgroups.
@@ -367,7 +401,7 @@ bool gm_mesa_allows_other_threadgroup_size(const nir_shader *nir);
 /*
  * Single-variant software partial_threadgroups lowering (never hardware PARTIAL_TG_EN):
  * - Partition-oblivious with a size that does not fill waves, see
- *   gm_partial_tg_keeps_shape() (*out_uses_grid_tiles = true): sets [256,1,1] workgroup,
+ *   nm_partial_tg_keeps_shape() (*out_uses_grid_tiles = true): sets [256,1,1] workgroup,
  *   reconstructs 3D (gx,gy,gz) from dispatch_grid_dims in Stage Binding Table
  *   (offset 400), and early-returns out-of-grid threads.
  * - Partition-observing (*out_uses_grid_tiles = false): preserves nominal workgroup
@@ -408,7 +442,7 @@ bool gm_mesa_build_gfx12_compute_args(const nir_shader *nir,
 
 /*
  * Lower backend-neutral NIR resource handles (nir_intrinsic_vulkan_resource_index
- * + load_ssbo/store_ssbo/load_ubo/tex/bindless_image) emitted by gm_air_to_nir into
+ * + load_ssbo/store_ssbo/load_ubo/tex/bindless_image) emitted by nm_air_to_nir into
  * GFX12 inline User-SGPRs (for inlined buffer slots 0..5), Tier-2 Global Resource
  * Heap (s[2:3] with min(id, heap_count - 1) clamping), and Stage Binding Table
  * (s[0:1]) accesses. Preserves K$ coherence by never adding ACCESS_CAN_REORDER to

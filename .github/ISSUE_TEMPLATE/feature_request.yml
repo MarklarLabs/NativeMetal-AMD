@@ -1,0 +1,40 @@
+name: Feature Request
+description: Propose an AMD RDNA / GFX12 compiler lowering capability, optimization, or offline test enhancement.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `MarklarLabs/NativeMetal-AMD` implements a zero-SPIR-V, zero-`libLLVM` `AIR -> Mesa NIR -> ACO` compiler for AMD GPUs.
+        Contributions must follow the Marklar Labs Clean-Room Charter: no `libLLVM`, no `libvtn`/SPIR-V, no decompiler output, and no code from incompatible licenses (`GPL-3.0`, `APSL-2.0`, `MITNC`).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target area
+      options:
+        - Compute lowering / NIR & ACO optimizations (`aco_bridge`)
+        - Graphics / NGG / mesh / tessellation (`gfx_bridge`)
+        - WMMA / tensor / AI meta shaders (`meta_compute`)
+        - Ray tracing / BVH8 / indirect callees (`gm_mesa_aco_rt`)
+        - Multi-SKU / harvested RDNA family support
+        - Offline testing / CI / hygiene tooling
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What Metal workload, GPU SKU, or codegen bottleneck does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design & verification plan
+      description: Describe the lowering/optimization contract, any explicit `=0` kill-switch, and the offline Debug+Release Mesa test plan.
+    validations:
+      required: true

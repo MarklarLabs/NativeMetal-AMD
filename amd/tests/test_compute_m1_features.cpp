@@ -14,10 +14,10 @@
 #include "gm_mesa_aco_bridge.h"
 #include "gm_nir_meta_compute.h"
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
-#include "gm_mtlb_parser.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
+#include "nm_mtlb_parser.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -846,14 +846,14 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
          std::fprintf(stderr, "FAIL: cannot read bitcode fixture %s\n", bc_path.c_str());
          return 1;
       }
-      gm::air::AirModule mod;
+      nm::air::AirModule mod;
       std::string err;
-      if (!gm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
-          !gm::air::parse_air_metadata(mod, err)) {
+      if (!nm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
+          !nm::air::parse_air_metadata(mod, err)) {
          std::fprintf(stderr, "FAIL: AIR parse failed: %s\n", err.c_str());
          return 1;
       }
-      const gm::air::AirEntryPointMeta *ep = nullptr;
+      const nm::air::AirEntryPointMeta *ep = nullptr;
       for (const auto &e : mod.entries) {
          if (e.func_name == "vec_add_kernel") {
             ep = &e;
@@ -864,17 +864,17 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
          std::fprintf(stderr, "FAIL: vec_add_kernel not found in %s\n", bc_path.c_str());
          return 1;
       }
-      gm::air::GmAirCompilerOptions air_copts;
+      nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
       air_copts.nir_options = &nir_opts;
-      gm::air::GmAirCompileOptions air_lopts;
+      nm::air::NmAirCompileOptions air_lopts;
       air_lopts.bindless = true;
       air_lopts.partial_threadgroups = true;
       air_lopts.local_size_override[0] = 16u;
       air_lopts.local_size_override[1] = 1u;
       air_lopts.local_size_override[2] = 1u;
 
-      gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
-      if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir ||
+      nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
+      if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir ||
           !lowered.meta.uses_grid_tiles || !lowered.meta.has_partial_tg_guard ||
           lowered.meta.local_size[0] != 256u) {
          std::fprintf(stderr, "FAIL: AIR partial_tg lowering: status=%d tiles=%d guard=%d ls=%u err=%s\n",
@@ -906,13 +906,13 @@ test_partial_threadgroups(const struct radeon_info &rad_info,
 
       /* 1D. AIR dynamic workgroup-size path (ICB compute mirror kernel). */
       {
-         gm::air::GmAirCompileOptions dyn_lopts;
+         nm::air::NmAirCompileOptions dyn_lopts;
          dyn_lopts.bindless = true;
          dyn_lopts.dynamic_workgroup_size = true;
          dyn_lopts.tier2_argbuf = true;
-         gm::air::GmAirNirOutput dl =
-             gm::air::lower_air_to_nir(air_copts, mod, *ep, dyn_lopts);
-         if (dl.status != gm::air::GM_AIR_OK || !dl.nir ||
+         nm::air::NmAirNirOutput dl =
+             nm::air::lower_air_to_nir(air_copts, mod, *ep, dyn_lopts);
+         if (dl.status != nm::air::NM_AIR_OK || !dl.nir ||
              dl.meta.local_size[0] != 0u || dl.meta.local_size[1] != 0u ||
              dl.meta.local_size[2] != 0u || !dl.nir->info.workgroup_size_variable ||
              dl.nir->info.workgroup_size[0] != 0u ||
@@ -1521,25 +1521,25 @@ test_air_icb_compute_commands(const struct radeon_info &rad_info,
       std::fprintf(stderr, "FAIL: cannot read ICB fixture %s\n", bc_path.c_str());
       return 1;
    }
-   gm::air::AirModule mod;
+   nm::air::AirModule mod;
    std::string err;
-   if (!gm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
-       !gm::air::parse_air_metadata(mod, err)) {
+   if (!nm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
+       !nm::air::parse_air_metadata(mod, err)) {
       std::fprintf(stderr, "FAIL: ICB fixture parse: %s\n", err.c_str());
       return 1;
    }
-   const gm::air::AirEntryPointMeta *ep = nullptr;
+   const nm::air::AirEntryPointMeta *ep = nullptr;
    for (const auto &e : mod.entries) {
       if (e.func_name == "icb_compute_commands_kernel") { ep = &e; break; }
    }
    if (!ep) { std::fprintf(stderr, "FAIL: missing ICB fixture kernel\n"); return 1; }
-   gm::air::GmAirCompilerOptions air_copts;
+   nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    air_copts.nir_options = &nir_opts;
-   gm::air::GmAirCompileOptions air_lopts;
+   nm::air::NmAirCompileOptions air_lopts;
    air_lopts.bindless = true;
-   gm::air::GmAirNirOutput lowered =
-       gm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
-   if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+   nm::air::NmAirNirOutput lowered =
+       nm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
+   if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
       std::fprintf(stderr, "FAIL: %s ICB AIR lower: status=%d err=%s\n",
                    family_name, static_cast<int>(lowered.status),
                    lowered.error_detail.c_str());
@@ -1596,9 +1596,9 @@ test_air_icb_compute_commands(const struct radeon_info &rad_info,
                       bad_bc_path.c_str());
          return 1;
       }
-      gm::air::AirModule bmod;
-      if (!gm::air::parse_air_bitcode(bbc.data(), bbc.size(), bmod, err) ||
-          !gm::air::parse_air_metadata(bmod, err)) {
+      nm::air::AirModule bmod;
+      if (!nm::air::parse_air_bitcode(bbc.data(), bbc.size(), bmod, err) ||
+          !nm::air::parse_air_metadata(bmod, err)) {
          std::fprintf(stderr, "FAIL: ICB bad fixture parse: %s\n", err.c_str());
          return 1;
       }
@@ -1606,14 +1606,14 @@ test_air_icb_compute_commands(const struct radeon_info &rad_info,
                                  "icb_missing_kbuf_operands",
                                  "icb_bad_stage_operands"};
       for (const char *bn : bad_names) {
-         const gm::air::AirEntryPointMeta *bep = nullptr;
+         const nm::air::AirEntryPointMeta *bep = nullptr;
          for (const auto &e : bmod.entries) {
             if (e.func_name == bn) { bep = &e; break; }
          }
          if (!bep) { std::fprintf(stderr, "FAIL: missing bad entry %s\n", bn); return 1; }
-         auto bl = gm::air::lower_air_to_nir(air_copts, bmod, *bep, air_lopts);
+         auto bl = nm::air::lower_air_to_nir(air_copts, bmod, *bep, air_lopts);
          if (bl.nir) ralloc_free(bl.nir);
-         if (bl.status == gm::air::GM_AIR_OK || bl.error_detail.empty()) {
+         if (bl.status == nm::air::NM_AIR_OK || bl.error_detail.empty()) {
             std::fprintf(stderr, "FAIL: %s %s must fail closed\n", family_name, bn);
             return 1;
          }
@@ -1634,25 +1634,25 @@ test_air_icb_render_commands(const struct radeon_info &rad_info,
 {
    if (bc_path.empty()) return 0;
    std::vector<uint8_t> bc;
-   gm::air::AirModule mod;
+   nm::air::AirModule mod;
    std::string err;
    if (!read_file_bytes(bc_path, bc) ||
-       !gm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
-       !gm::air::parse_air_metadata(mod, err)) {
+       !nm::air::parse_air_bitcode(bc.data(), bc.size(), mod, err) ||
+       !nm::air::parse_air_metadata(mod, err)) {
       std::fprintf(stderr, "FAIL: render ICB fixture: %s\n", err.c_str());
       return 1;
    }
-   const gm::air::AirEntryPointMeta *ep = nullptr;
+   const nm::air::AirEntryPointMeta *ep = nullptr;
    for (const auto &e : mod.entries) {
       if (e.func_name == "icb_render_commands_kernel") { ep = &e; break; }
    }
    if (!ep) { std::fprintf(stderr, "FAIL: missing render ICB kernel\n"); return 1; }
-   gm::air::GmAirCompilerOptions air_copts;
+   nm::air::NmAirCompilerOptions air_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    air_copts.nir_options = &nir_opts;
-   gm::air::GmAirCompileOptions air_lopts;
+   nm::air::NmAirCompileOptions air_lopts;
    air_lopts.bindless = true;
-   gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
-   if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+   nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(air_copts, mod, *ep, air_lopts);
+   if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
       std::fprintf(stderr, "FAIL: %s render ICB AIR lower: %s\n", family_name,
                    lowered.error_detail.c_str());
       return 1;
@@ -2619,7 +2619,7 @@ struct MpsProverCase {
 static int
 run_mps_prover_case(const nir_shader_compiler_options &nir_opts, const MpsProverCase &tc)
 {
-   using namespace gm::air;
+   using namespace nm::air;
    AirModule mod;
    /* Types:
     * 0=void, 1=i32, 2=f32, 3=v3i32, 4=ptr(as1,f32), 5=ptr(as2,i32), 6=fn_void,
@@ -3162,17 +3162,17 @@ run_mps_prover_case(const nir_shader_compiler_options &nir_opts, const MpsProver
    AirInst ret; ret.kind = InstKind::Ret; ret.type_id = 0;
    emit(std::move(ret));
 
-   GmAirCompilerOptions copts;
+   NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    copts.nir_options = &nir_opts;
-   GmAirLoweringOptions lopts;
-   GmAirNirOutput out = lower_air_to_nir(copts, mod, ep, lopts);
-   if (out.status != GM_AIR_OK || !out.nir) {
+   NmAirLoweringOptions lopts;
+   NmAirNirOutput out = lower_air_to_nir(copts, mod, ep, lopts);
+   if (out.status != NM_AIR_OK || !out.nir) {
       std::fprintf(stderr, "FAIL(prover %s): lower_air_to_nir failed: %s\n",
                    tc.label, out.error_detail.c_str());
       if (out.nir) ralloc_free(out.nir);
       return 1;
    }
-   const GmAirMpsConv2dProof p = out.meta.mps_conv2d;
+   const NmAirMpsConv2dProof p = out.meta.mps_conv2d;
    ralloc_free(out.nir);
 
    if (tc.expect_ok) {

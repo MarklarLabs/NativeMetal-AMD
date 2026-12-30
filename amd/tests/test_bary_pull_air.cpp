@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Focused AIR -> NIR -> GFX12 ACO verification for shader barycentrics
 // ([[barycentric_coord]]) and pull-model interpolation (interpolant<T>).
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
 #include "gm_mesa_aco_bridge.h"
 #include "gm_mesa_gfx_bridge.h"
 
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace gm::air;
+using namespace nm::air;
 
 namespace {
 
@@ -55,8 +55,8 @@ struct Ctx {
     const AirModule *mod = nullptr;
     const AirEntryPointMeta *vs = nullptr;
     nir_shader_compiler_options nir_opts = {};
-    GmAirCompilerOptions copts;
-    GmAirLoweringOptions lopts;
+    NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
+    NmAirLoweringOptions lopts;
     struct radeon_info rad = {};
 };
 
@@ -100,15 +100,15 @@ bool has_alu_op(nir_shader *nir, nir_op op) {
     return false;
 }
 
-bool lower_fs(const Ctx &c, const char *fs_name, GmAirNirOutput &out,
+bool lower_fs(const Ctx &c, const char *fs_name, NmAirNirOutput &out,
               const std::string &label) {
     const AirEntryPointMeta *fep = find_entry(*c.mod, fs_name);
     check(fep != nullptr, label + ": find entry");
     if (!fep) return false;
     out = lower_air_to_nir(c.copts, *c.mod, *fep, c.lopts);
-    check(out.status == GM_AIR_OK && out.nir != nullptr, label + ": lower FS",
+    check(out.status == NM_AIR_OK && out.nir != nullptr, label + ": lower FS",
           out.error_detail);
-    return out.status == GM_AIR_OK && out.nir != nullptr;
+    return out.status == NM_AIR_OK && out.nir != nullptr;
 }
 
 bool compile_pair(const Ctx &c, const char *fs_name, uint32_t samples, bool sample_shading,
@@ -116,12 +116,12 @@ bool compile_pair(const Ctx &c, const char *fs_name, uint32_t samples, bool samp
     const AirEntryPointMeta *fep = find_entry(*c.mod, fs_name);
     check(fep != nullptr, label + ": find entry");
     if (!fep) return false;
-    GmAirNirOutput fout = lower_air_to_nir(c.copts, *c.mod, *fep, c.lopts);
-    check(fout.status == GM_AIR_OK && fout.nir != nullptr, label + ": lower FS",
+    NmAirNirOutput fout = lower_air_to_nir(c.copts, *c.mod, *fep, c.lopts);
+    check(fout.status == NM_AIR_OK && fout.nir != nullptr, label + ": lower FS",
           fout.error_detail);
-    GmAirNirOutput vout = {};
+    NmAirNirOutput vout = {};
     if (c.vs) vout = lower_air_to_nir(c.copts, *c.mod, *c.vs, c.lopts);
-    check(vout.status == GM_AIR_OK && vout.nir != nullptr, label + ": lower VS",
+    check(vout.status == NM_AIR_OK && vout.nir != nullptr, label + ": lower VS",
           vout.error_detail);
     bool ok = false;
     if (fout.nir && vout.nir) {
@@ -155,11 +155,11 @@ bool compile_mesh_pair(const Ctx &c, const AirModule &mesh_mod, const char *fs_n
     check(mep != nullptr, label + ": find mesh entry");
     check(fep != nullptr, label + ": find FS entry");
     if (!mep || !fep) return false;
-    GmAirNirOutput mout = lower_air_to_nir(c.copts, mesh_mod, *mep, c.lopts);
-    GmAirNirOutput fout = lower_air_to_nir(c.copts, *c.mod, *fep, c.lopts);
-    check(mout.status == GM_AIR_OK && mout.nir != nullptr, label + ": lower Mesh",
+    NmAirNirOutput mout = lower_air_to_nir(c.copts, mesh_mod, *mep, c.lopts);
+    NmAirNirOutput fout = lower_air_to_nir(c.copts, *c.mod, *fep, c.lopts);
+    check(mout.status == NM_AIR_OK && mout.nir != nullptr, label + ": lower Mesh",
           mout.error_detail);
-    check(fout.status == GM_AIR_OK && fout.nir != nullptr, label + ": lower FS",
+    check(fout.status == NM_AIR_OK && fout.nir != nullptr, label + ": lower FS",
           fout.error_detail);
     bool ok = false;
     if (mout.nir && fout.nir) {
@@ -237,7 +237,7 @@ int main(int argc, char **argv) {
 
     /* AIR->NIR intrinsic shape checks (before GFX12 bridge lowering). */
     {
-        GmAirNirOutput o = {};
+        NmAirNirOutput o = {};
         if (lower_fs(ctx, "pull_offset_fs", o, "pull_offset_nir")) {
             IntrinsicScan off = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_at_offset);
             IntrinsicScan cen = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_pixel);
@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
         }
     }
     {
-        GmAirNirOutput o = {};
+        NmAirNirOutput o = {};
         if (lower_fs(ctx, "pull_center_fs", o, "pull_center_nir")) {
             IntrinsicScan cen = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_pixel);
             IntrinsicScan off = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_at_offset);
@@ -258,7 +258,7 @@ int main(int argc, char **argv) {
         }
     }
     {
-        GmAirNirOutput o = {};
+        NmAirNirOutput o = {};
         if (lower_fs(ctx, "pull_centroid_fs", o, "pull_centroid_nir")) {
             IntrinsicScan c = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_centroid);
             check(c.count > 0, "pull_centroid: emits load_barycentric_centroid");
@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
         }
     }
     {
-        GmAirNirOutput o = {};
+        NmAirNirOutput o = {};
         if (lower_fs(ctx, "pull_sample_id_fs", o, "pull_sample_id_nir")) {
             IntrinsicScan s = scan_intrinsic(o.nir, nir_intrinsic_load_barycentric_at_sample);
             const bool is_sample_id =
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
         }
     }
     {
-        GmAirNirOutput o = {};
+        NmAirNirOutput o = {};
         if (lower_fs(ctx, "pull_half_fs", o, "pull_half_nir")) {
             IntrinsicScan li = scan_intrinsic(o.nir, nir_intrinsic_load_interpolated_input);
             check(li.count > 0 && li.first_def && li.first_def->bit_size == 32 &&
@@ -288,7 +288,7 @@ int main(int argc, char **argv) {
         }
         Ctx narrow_ctx = ctx;
         narrow_ctx.copts.widen_io_to_32 = false;
-        GmAirNirOutput no = {};
+        NmAirNirOutput no = {};
         if (lower_fs(narrow_ctx, "pull_half_fs", no, "pull_half_narrow_nir")) {
             IntrinsicScan li = scan_intrinsic(no.nir, nir_intrinsic_load_interpolated_input);
             check(li.count > 0 && li.first_def && li.first_def->bit_size == 16 &&
@@ -355,7 +355,7 @@ int main(int argc, char **argv) {
             hctx.vs = hvs;
             const char *fs_cases[] = {"half_nopersp_fs", "half_persp_fs"};
             for (const char *fs_name : fs_cases) {
-                GmAirNirOutput o = {};
+                NmAirNirOutput o = {};
                 if (lower_fs(hctx, fs_name, o, std::string(fs_name) + "_nir")) {
                     IntrinsicScan li = scan_intrinsic(o.nir, nir_intrinsic_load_interpolated_input);
                     check(li.count > 0 && li.first_def && li.first_def->bit_size == 32 &&
@@ -365,8 +365,8 @@ int main(int argc, char **argv) {
                 }
                 for (int opt_v = 0; opt_v < 2; ++opt_v) {
                     const AirEntryPointMeta *fep = find_entry(mod, fs_name);
-                    GmAirNirOutput vout = lower_air_to_nir(hctx.copts, mod, *hvs, hctx.lopts);
-                    GmAirNirOutput fout = lower_air_to_nir(hctx.copts, mod, *fep, hctx.lopts);
+                    NmAirNirOutput vout = lower_air_to_nir(hctx.copts, mod, *hvs, hctx.lopts);
+                    NmAirNirOutput fout = lower_air_to_nir(hctx.copts, mod, *fep, hctx.lopts);
                     GmGfxCompileOptions gopts;
                     gopts.family = CHIP_GFX1200;
                     gopts.enable_inline_buffer_sgprs = true;
@@ -412,8 +412,8 @@ int main(int argc, char **argv) {
         const AirEntryPointMeta *fep = find_entry(mod, "pull_select_fs");
         check(fep != nullptr, "find pull_select_fs");
         if (fep) {
-            GmAirNirOutput out = lower_air_to_nir(ctx.copts, mod, *fep, ctx.lopts);
-            check(out.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && out.nir == nullptr &&
+            NmAirNirOutput out = lower_air_to_nir(ctx.copts, mod, *fep, ctx.lopts);
+            check(out.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && out.nir == nullptr &&
                       out.error_detail.find("pull_model") != std::string::npos,
                   "pull_select_fs fails closed", out.error_detail);
         }
@@ -427,8 +427,8 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *fep = find_entry(mod, neg_names[i]);
             check(fep != nullptr, std::string("find ") + neg_names[i]);
             if (!fep) continue;
-            GmAirNirOutput out = lower_air_to_nir(ctx.copts, mod, *fep, ctx.lopts);
-            check(out.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && out.nir == nullptr &&
+            NmAirNirOutput out = lower_air_to_nir(ctx.copts, mod, *fep, ctx.lopts);
+            check(out.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && out.nir == nullptr &&
                       out.error_detail.find(neg_errs[i]) != std::string::npos,
                   std::string(neg_names[i]) + " fails closed", out.error_detail);
         }
@@ -486,7 +486,7 @@ int main(int argc, char **argv) {
 
     /* [[color(n)]] reads the layer being drawn, so the fetch is an array access. */
     {
-        GmAirNirOutput fout;
+        NmAirNirOutput fout;
         if (lower_fs(ctx, "fb_fetch_fs", fout, "fb_fetch")) {
             unsigned fetches = 0, arrayed = 0;
             nir_foreach_function_impl (impl, fout.nir) {

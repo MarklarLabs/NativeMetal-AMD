@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "gm_mesa_aco_internal.h"
-#include "../gm_partial_threadgroup.h"
+#include "nm_partial_threadgroup.h"
 
 using namespace gm::aco_detail;
 
@@ -309,8 +309,10 @@ gm_mesa_lower_partial_threadgroups(nir_shader *nir,
    }
 
    const bool oblivious = !force_partition_observing && gm_mesa_is_partition_oblivious(nir);
-   const bool keep_nd_shape = oblivious && !nir->info.workgroup_size_variable &&
-                              gm_partial_tg_keeps_shape(nir->info.workgroup_size);
+   const bool keep_nd_shape =
+       oblivious && !nir->info.workgroup_size_variable &&
+       nm_partial_tg_keeps_shape(nir->info.workgroup_size,
+                                 gm_mesa_partial_tg_force_1d_tiles(), 64u);
    const bool use_grid_tiles = oblivious && !keep_nd_shape;
    if (out_uses_grid_tiles)
       *out_uses_grid_tiles = use_grid_tiles;

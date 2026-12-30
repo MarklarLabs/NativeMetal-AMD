@@ -10,15 +10,15 @@
 //   5. FSR 3.1.6 pre-ACO deref-to-Stage-Table adapter (gm_mesa_lower_fsr3_nir_for_gfx12)
 //   6. Zero SPIR-V magic (0x07230203 LE/BE) across all serialized NIR blobs
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
 #include "gm_fsr3_slots.h"
 #include "gm_mesa_aco_bridge.h"
 #include "gm_mesa_gfx_bridge.h"
 #include "gm_nir_meta_compute.h"
 #include "icb_parity_scenario.h"
-#include "gm_air_log.h"
+#include "nm_air_log.h"
 #include "nir_host_eval.h"
 #include "amdgfxregs.h"
 
@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-using namespace gm::air;
+using namespace nm::air;
 
 namespace {
 
@@ -196,7 +196,7 @@ constexpr bool fsr3_buffer_slots_are_unique() {
     return used == (1u << kGmFsr3BufferSlots) - 1u;
 }
 static_assert(fsr3_buffer_slots_are_unique(), "FSR3 buffer bindings must not share a Stage Table slot");
-static_assert(kGmFsr3BufferSlots == kGmStageTableSlot, "FSR3 buffers must fit below the Stage Table slot");
+static_assert(kGmFsr3BufferSlots == kNmStageTableSlot, "FSR3 buffers must fit below the Stage Table slot");
 
 /* Build a synthetic deref-based compute shader matching FSR 3.1.6 NIR conventions:
  * UBO (binding 128), SSBO (binding 129), workgroup shared mem, SampledImage2D (binding 0),
@@ -352,23 +352,23 @@ void check_os_log(const nir_shader_compiler_options &nir_opts) {
     if (!ep) return;
     std::unordered_map<uint64_t, std::string> text;
     for (const std::string &s : air_log_strings(mod)) text[air_log_key(s.data(), s.size())] = s;
-    GmAirCompilerOptions copts;
+    NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
     copts.nir_options = &nir_opts;
     auto out = lower_air_to_nir(copts, mod, *ep, {});
-    check(out.status == GM_AIR_OK && out.nir && out.meta.uses_log && out.meta.uses_stage_table,
+    check(out.status == NM_AIR_OK && out.nir && out.meta.uses_log && out.meta.uses_stage_table,
           "os_log: lower", out.error_detail);
     if (!out.nir) return;
 
     constexpr uint64_t kTable = 0x100000000ull, kBuf = 0x200000000ull, kLog = 0x300000000ull;
     uint8_t table[1024] = {};
     uint32_t result[2] = {};
-    alignas(8) uint8_t log[kGmAirLogHeaderBytes + 1024] = {};
+    alignas(8) uint8_t log[kNmAirLogHeaderBytes + 1024] = {};
     std::memcpy(table, &kBuf, 8u);
     auto run = [&](uint64_t ring, uint32_t capacity, uint32_t min_level) {
         const uint32_t header[4] = {0u, capacity, 0u, min_level};
         std::memset(log, 0, sizeof(log));
         std::memcpy(log, header, sizeof(header));
-        std::memcpy(table + kGmStageTableLogBase, &ring, sizeof(ring));
+        std::memcpy(table + kNmStageTableLogBase, &ring, sizeof(ring));
         gm_test::HostMemory mem;
         mem.add(kTable, table, sizeof(table));
         mem.add(kBuf, result, sizeof(result));
@@ -407,12 +407,12 @@ void check_os_log(const nir_shader_compiler_options &nir_opts) {
         for (const Expected &w : want) {
             if (w.level < min_level || count == 0u) continue;
             --count;
-            GmAirLogRecord r;
+            NmAirLogRecord r;
             uint64_t slot[4] = {};
-            std::memcpy(&r, log + kGmAirLogHeaderBytes + at, sizeof(r));
-            std::memcpy(slot, log + kGmAirLogHeaderBytes + at + sizeof(r), w.args * 8u);
+            std::memcpy(&r, log + kNmAirLogHeaderBytes + at, sizeof(r));
+            std::memcpy(slot, log + kNmAirLogHeaderBytes + at + sizeof(r), w.args * 8u);
             const bool named = w.subsystem != nullptr;
-            if (r.magic != kGmAirLogMagic || r.bytes != sizeof(r) + w.args * 8u || r.level != w.level ||
+            if (r.magic != kNmAirLogMagic || r.bytes != sizeof(r) + w.args * 8u || r.level != w.level ||
                 r.arg_count != w.args || r.types != w.types || text[r.format] != w.format ||
                 (named ? text[r.subsystem] != w.subsystem || text[r.category] != "cat"
                        : r.subsystem != 0u) ||
@@ -425,12 +425,12 @@ void check_os_log(const nir_shader_compiler_options &nir_opts) {
         }
         return count == 0u;
     };
-    check(run(kLog, 1024u, 1u) && records(7u, 1u) && header(kGmAirLogDropped) == 0u && result[1] == 1u,
+    check(run(kLog, 1024u, 1u) && records(7u, 1u) && header(kNmAirLogDropped) == 0u && result[1] == 1u,
           "os_log: every record");
     check(run(kLog, 1024u, 4u) && records(3u, 4u), "os_log: minimum level");
-    check(run(kLog, 1024u, 0u) && header(kGmAirLogWriteOffset) == 0u, "os_log: level off");
-    check(run(kLog, 130u, 1u) && records(2u, 1u) && header(kGmAirLogDropped) == 5u, "os_log: a full buffer drops");
-    check(run(0u, 1024u, 1u) && header(kGmAirLogWriteOffset) == 0u, "os_log: no buffer");
+    check(run(kLog, 1024u, 0u) && header(kNmAirLogWriteOffset) == 0u, "os_log: level off");
+    check(run(kLog, 130u, 1u) && records(2u, 1u) && header(kNmAirLogDropped) == 5u, "os_log: a full buffer drops");
+    check(run(0u, 1024u, 1u) && header(kNmAirLogWriteOffset) == 0u, "os_log: no buffer");
     ralloc_free(out.nir);
 }
 
@@ -444,34 +444,34 @@ void check_kernel_stage_in(const nir_shader_compiler_options &nir_opts) {
     const AirEntryPointMeta *ep = find_entry(mod, "stagein_region");
     check(ep != nullptr, "kernel stage_in: entry");
     if (!ep) return;
-    GmAirCompilerOptions copts;
+    NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
     copts.nir_options = &nir_opts;
-    GmAirLoweringOptions lopts;
-    GmAirStageInput &in = lopts.stage_input;
-    in.attributes = {{1, 0, 4, GM_VTX_FMT_UCHAR3_NORM}, {2, 3, 0, GM_VTX_FMT_SHORT2},
-                     {4, 4, 0, GM_VTX_FMT_UINT}};
-    in.layouts = {{0, 0, 1, GM_AIR_STAGE_INPUT_GRID_X, true},
-                  {3, 4, 1, GM_AIR_STAGE_INPUT_GRID_X_INDEXED, false},
-                  {4, 4, 2, GM_AIR_STAGE_INPUT_GRID_Y, false}};
+    NmAirLoweringOptions lopts;
+    NmAirStageInput &in = lopts.stage_input;
+    in.attributes = {{1, 0, 4, NM_VTX_FMT_UCHAR3_NORM}, {2, 3, 0, NM_VTX_FMT_SHORT2},
+                     {4, 4, 0, NM_VTX_FMT_UINT}};
+    in.layouts = {{0, 0, 1, NM_AIR_STAGE_INPUT_GRID_X, true},
+                  {3, 4, 1, NM_AIR_STAGE_INPUT_GRID_X_INDEXED, false},
+                  {4, 4, 2, NM_AIR_STAGE_INPUT_GRID_Y, false}};
     in.index_buffer_index = 5;
 
-    auto refused = [&](GmAirLoweringOptions bad, const char *what) {
+    auto refused = [&](NmAirLoweringOptions bad, const char *what) {
         auto out = lower_air_to_nir(copts, mod, *ep, bad);
-        check(out.status == GM_AIR_ERR_INVALID_ARGUMENT, what, out.error_detail);
+        check(out.status == NM_AIR_ERR_INVALID_ARGUMENT, what, out.error_detail);
         if (out.nir) ralloc_free(out.nir);
     };
-    GmAirLoweringOptions bad = lopts;
+    NmAirLoweringOptions bad = lopts;
     bad.stage_input.attributes.pop_back();
     refused(bad, "kernel stage_in: a missing attribute is refused");
     bad = lopts;
     bad.stage_input.layouts.erase(bad.stage_input.layouts.begin());
     refused(bad, "kernel stage_in: a missing layout is refused");
     bad = lopts;
-    bad.stage_input.attributes[0].format = GM_VTX_FMT_UCHAR3;
+    bad.stage_input.attributes[0].format = NM_VTX_FMT_UCHAR3;
     refused(bad, "kernel stage_in: an integer format for a float attribute is refused");
 
     auto out = lower_air_to_nir(copts, mod, *ep, lopts);
-    check(out.status == GM_AIR_OK && out.nir && out.meta.uses_stage_input, "kernel stage_in: lower",
+    check(out.status == NM_AIR_OK && out.nir && out.meta.uses_stage_input, "kernel stage_in: lower",
           out.error_detail);
     if (!out.nir) return;
 
@@ -491,7 +491,7 @@ void check_kernel_stage_in(const nir_shader_compiler_options &nir_opts) {
         const uint64_t va = kBuf + (uint64_t{slot} << 20);
         mem.add(va, data, bytes);
         std::memcpy(table + slot * 8u, &va, 8u);
-        std::memcpy(table + kGmStageTableBufferLengthBase + slot * 4u, &bytes, 4u);
+        std::memcpy(table + kNmStageTableBufferLengthBase + slot * 4u, &bytes, 4u);
     };
     bind(0, colors, sizeof(colors));
     bind(1, result, sizeof(result));
@@ -499,9 +499,9 @@ void check_kernel_stage_in(const nir_shader_compiler_options &nir_opts) {
     bind(4, words, sizeof(words));
     bind(5, indices, sizeof(indices));
     const uint32_t region[6] = {4u, 1u, 0u, kW, kH, 1u}, grid[3] = {kW, kH, 1u};
-    std::memcpy(table + kGmStageTableStageInputOriginBase, region, sizeof(region));
-    std::memcpy(table + kGmStageTableStageInputStrideBase, &kStride, 4u);
-    std::memcpy(table + kGmStageTableGridSizeBase, grid, sizeof(grid));
+    std::memcpy(table + kNmStageTableStageInputOriginBase, region, sizeof(region));
+    std::memcpy(table + kNmStageTableStageInputStrideBase, &kStride, 4u);
+    std::memcpy(table + kNmStageTableGridSizeBase, grid, sizeof(grid));
     mem.add(kTable, table, sizeof(table));
 
     gm_test::NirHostEval eval(out.nir, mem, nullptr, 0u);
@@ -545,15 +545,15 @@ void check_tess_stage_in(enum radeon_family fam, const struct radeon_info &rad_i
     const AirEntryPointMeta *fep = find_entry(mod, "fs");
     check(fep != nullptr, "tess stage_in: fragment entry");
     if (!fep) return;
-    GmAirCompilerOptions copts;
+    NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
     copts.nir_options = &nir_opts;
 
     GmVertexDescriptor vd;
     vd.layouts[0] = {24, false, GM_VERTEX_STEP_PER_PATCH_CONTROL_POINT, 1};
     vd.layouts[1] = {16, false, GM_VERTEX_STEP_PER_PATCH, 1};
     vd.layouts[2] = {16, false, GM_VERTEX_STEP_PER_INSTANCE, 2};
-    vd.attributes = {{0, 0, 0, GM_VTX_FMT_FLOAT2}, {2, 0, 8, GM_VTX_FMT_FLOAT4},
-                     {1, 1, 0, GM_VTX_FMT_FLOAT4}};
+    vd.attributes = {{0, 0, 0, NM_VTX_FMT_FLOAT2}, {2, 0, 8, NM_VTX_FMT_FLOAT4},
+                     {1, 1, 0, NM_VTX_FMT_FLOAT4}};
 
     for (const char *name : {"tri_in", "quad_in", "tri_ref", "quad_ref", "sys_tes"}) {
         const std::string tag = std::string("tess stage_in: ") + name + " ";
@@ -561,10 +561,10 @@ void check_tess_stage_in(enum radeon_family fam, const struct radeon_info &rad_i
         check(ep && ep->is_post_tess_vertex, (tag + "metadata").c_str());
         if (!ep) continue;
         const bool quad = std::string(name).rfind("quad", 0) == 0;
-        GmAirLoweringOptions lopts;
+        NmAirLoweringOptions lopts;
         auto out = lower_air_to_nir(copts, mod, *ep, lopts);
         auto fs = lower_air_to_nir(copts, mod, *fep, lopts);
-        check(out.status == GM_AIR_OK && out.nir && fs.nir, (tag + "lower").c_str(), out.error_detail);
+        check(out.status == NM_AIR_OK && out.nir && fs.nir, (tag + "lower").c_str(), out.error_detail);
         if (!out.nir || !fs.nir) continue;
         nir_shader_gather_info(out.nir, nir_shader_get_entrypoint(out.nir));
         const unsigned instance_reads = count_intrinsic(out.nir, nir_intrinsic_load_instance_id) +
@@ -676,7 +676,7 @@ int main(int argc, char **argv) {
         check(gm_mesa_init_gfx12_target(fam, &rad_info, &nir_opts),
               (std::string("gm_mesa_init_gfx12_target ") + ftag).c_str());
 
-        GmAirCompilerOptions copts;
+        NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
         copts.nir_options = &nir_opts;
 
         /* 1. Object (!air.object -> MESA_SHADER_TASK -> GFX12 ACE compute ISA) */
@@ -685,9 +685,9 @@ int main(int argc, char **argv) {
             check(ep && ep->stage == AirStage::Object && ep->object_payload_size == 64u,
                   (std::string("metadata !air.object ") + ftag).c_str());
             if (ep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto nir_out = lower_air_to_nir(copts, mod, *ep, lopts);
-                check(nir_out.status == GM_AIR_OK && nir_out.nir &&
+                check(nir_out.status == NM_AIR_OK && nir_out.nir &&
                           nir_out.nir->info.stage == MESA_SHADER_TASK,
                       (std::string("lower !air.object to MESA_SHADER_TASK ") + ftag).c_str(),
                       nir_out.error_detail);
@@ -717,10 +717,10 @@ int main(int argc, char **argv) {
                       mep->mesh_max_primitives == 64u && mep->mesh_has_object_stage,
                   (std::string("metadata !air.mesh basic ") + ftag).c_str());
             if (mep && fep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto m_out = lower_air_to_nir(copts, mod, *mep, lopts);
                 auto f_out = lower_air_to_nir(copts, mod, *fep, lopts);
-                check(m_out.status == GM_AIR_OK && m_out.nir &&
+                check(m_out.status == NM_AIR_OK && m_out.nir &&
                           m_out.nir->info.stage == MESA_SHADER_MESH &&
                           !m_out.meta.mesh_requires_prim_split,
                       (std::string("lower !air.mesh basic ") + ftag).c_str(), m_out.error_detail);
@@ -744,10 +744,10 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *fep = find_entry(mod, "frag_inline_buf");
             check(mep && fep, (std::string("metadata mesh_signed_short_out + frag_inline_buf ") + ftag).c_str());
             if (mep && fep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto m_out = lower_air_to_nir(copts, mod, *mep, lopts);
                 auto f_out = lower_air_to_nir(copts, mod, *fep, lopts);
-                check(m_out.status == GM_AIR_OK && m_out.nir && f_out.status == GM_AIR_OK && f_out.nir,
+                check(m_out.status == NM_AIR_OK && m_out.nir && f_out.status == NM_AIR_OK && f_out.nir,
                       (std::string("lower mesh_signed_short_out + frag_inline_buf ") + ftag).c_str(),
                       m_out.error_detail + f_out.error_detail);
                 if (m_out.nir && f_out.nir) {
@@ -784,9 +784,9 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *tep = find_entry(mod, "post_tess_stride_i8_cp");
             check(tep != nullptr, (std::string("metadata post_tess_stride_i8_cp ") + ftag).c_str());
             if (tep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto t_out = lower_air_to_nir(copts, mod, *tep, lopts);
-                check(t_out.status == GM_AIR_OK && t_out.nir,
+                check(t_out.status == NM_AIR_OK && t_out.nir,
                       (std::string("lower post_tess_stride_i8_cp ") + ftag).c_str(), t_out.error_detail);
                 if (t_out.nir) {
                     unsigned ushr3_cnt = 0u, u2u8_cnt = 0u;
@@ -813,9 +813,9 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *ibep = find_entry(mod, "tile_imageblock_align_edge");
             check(ibep != nullptr, (std::string("metadata tile_imageblock_align_edge ") + ftag).c_str());
             if (ibep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto ib_out = lower_air_to_nir(copts, mod, *ibep, lopts);
-                check(ib_out.status == GM_AIR_OK && ib_out.nir,
+                check(ib_out.status == NM_AIR_OK && ib_out.nir,
                       (std::string("lower tile_imageblock_align_edge ") + ftag).c_str(), ib_out.error_detail);
                 if (ib_out.nir) {
                     unsigned load_shared_cnt = 0u, bad_align_cnt = 0u;
@@ -850,7 +850,7 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *fep = find_entry(mod, names[1]);
             check(mep && fep, ("metadata " + tag).c_str());
             if (!mep || !fep) continue;
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             auto m_out = lower_air_to_nir(copts, mod, *mep, lopts);
             auto f_out = lower_air_to_nir(copts, mod, *fep, lopts);
             check(m_out.nir && f_out.nir, ("lower " + tag).c_str(), m_out.error_detail + f_out.error_detail);
@@ -891,7 +891,7 @@ int main(int argc, char **argv) {
             const AirEntryPointMeta *fep = find_entry(mod, fs_name);
             check(vep && fep, ("metadata " + tag).c_str());
             if (!vep || !fep) continue;
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             auto v_out = lower_air_to_nir(copts, mod, *vep, lopts);
             auto f_out = lower_air_to_nir(copts, mod, *fep, lopts);
             check(v_out.nir && f_out.nir, ("lower " + tag).c_str(), v_out.error_detail + f_out.error_detail);
@@ -931,21 +931,21 @@ int main(int argc, char **argv) {
                   (std::string("metadata !air.mesh 512-prim ") + ftag).c_str());
             if (mep512) {
                 /* 3a. Fail-closed when splitting disabled */
-                GmAirLoweringOptions no_split;
+                NmAirLoweringOptions no_split;
                 no_split.allow_mesh_prim_split = false;
                 auto rej = lower_air_to_nir(copts, mod, *mep512, no_split);
-                check(rej.status == GM_AIR_ERR_BUDGET_EXCEEDED && rej.nir == nullptr,
+                check(rej.status == NM_AIR_ERR_BUDGET_EXCEEDED && rej.nir == nullptr,
                       (std::string("fail-closed 512-prim without split ") + ftag).c_str(),
                       rej.error_detail);
 
                 /* 3b. Split pass 0 [0..255] and pass 1 [256..511] both compile cleanly to GFX12 NGG MS */
                 std::vector<uint32_t> pass_codes[2];
                 for (uint32_t pass = 0; pass < 2u; ++pass) {
-                    GmAirLoweringOptions sp;
+                    NmAirLoweringOptions sp;
                     sp.allow_mesh_prim_split = true;
                     sp.mesh_prim_pass_index = pass;
                     auto sp_out = lower_air_to_nir(copts, mod, *mep512, sp);
-                    check(sp_out.status == GM_AIR_OK && sp_out.nir &&
+                    check(sp_out.status == NM_AIR_OK && sp_out.nir &&
                               sp_out.meta.mesh_requires_prim_split &&
                               sp_out.meta.mesh_prim_split_passes == 2u &&
                               sp_out.nir->info.mesh.max_vertices_out == 128u &&
@@ -984,12 +984,12 @@ int main(int argc, char **argv) {
                 ep400.mesh_max_primitives = 400u;
                 std::vector<uint32_t> pass400_codes[2];
                 for (uint32_t pass = 0; pass < 2u; ++pass) {
-                    GmAirLoweringOptions sp;
+                    NmAirLoweringOptions sp;
                     sp.allow_mesh_prim_split = true;
                     sp.mesh_prim_pass_index = pass;
                     auto sp_out = lower_air_to_nir(copts, mod, ep400, sp);
                     const uint32_t expected_cap = (pass == 0u) ? 256u : 144u;
-                    check(sp_out.status == GM_AIR_OK && sp_out.nir &&
+                    check(sp_out.status == NM_AIR_OK && sp_out.nir &&
                               sp_out.meta.mesh_prim_split_passes == 2u &&
                               sp_out.nir->info.mesh.max_vertices_out == 128u &&
                               sp_out.nir->info.mesh.max_primitives_out == expected_cap,
@@ -1024,10 +1024,10 @@ int main(int argc, char **argv) {
                 check(tep && tep->is_post_tess_vertex && tep->patch_control_points == cp_counts[ti],
                       (std::string("metadata post-tess ") + tes_names[ti] + " " + ftag).c_str());
                 if (tep && fep) {
-                    GmAirLoweringOptions lopts;
+                    NmAirLoweringOptions lopts;
                     auto t_out = lower_air_to_nir(copts, mod, *tep, lopts);
                     auto f_out = lower_air_to_nir(copts, mod, *fep, lopts);
-                    check(t_out.status == GM_AIR_OK && t_out.nir &&
+                    check(t_out.status == NM_AIR_OK && t_out.nir &&
                               t_out.nir->info.stage == MESA_SHADER_TESS_EVAL &&
                               t_out.meta.is_post_tess_vertex,
                           (std::string("lower post-tess ") + tes_names[ti] + " " + ftag).c_str(),
@@ -1117,9 +1117,9 @@ int main(int argc, char **argv) {
             check(tile_ep && tile_ep->stage == AirStage::Tile,
                   (std::string("metadata !air.tile ") + ftag).c_str());
             if (tile_ep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 auto tile_out = lower_air_to_nir(copts, mod, *tile_ep, lopts);
-                check(tile_out.status == GM_AIR_OK && tile_out.nir &&
+                check(tile_out.status == NM_AIR_OK && tile_out.nir &&
                           tile_out.meta.is_tile_shader && tile_out.meta.imageblock_stride == 16u,
                       (std::string("lower !air.tile imageblock ") + ftag).c_str(), tile_out.error_detail);
                 if (tile_out.nir) {
@@ -1139,10 +1139,10 @@ int main(int argc, char **argv) {
             check(imp_ep && imp_ep->stage == AirStage::Compute,
                   (std::string("metadata compute implicit imageblock ") + ftag).c_str());
             if (imp_ep) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.bindless = true;
                 auto imp_out = lower_air_to_nir(copts, mod, *imp_ep, lopts);
-                check(imp_out.status == GM_AIR_OK && imp_out.nir &&
+                check(imp_out.status == NM_AIR_OK && imp_out.nir &&
                           imp_out.meta.imageblock_stride == 8u && imp_out.meta.uses_shared_mem,
                       (std::string("lower compute implicit imageblock ") + ftag).c_str(),
                       imp_out.error_detail);
@@ -1159,10 +1159,10 @@ int main(int argc, char **argv) {
             }
             const AirEntryPointMeta *imp_bad = find_entry(mod, "compute_implicit_imageblock_bad_slice");
             if (imp_bad) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.bindless = true;
                 auto bad_out = lower_air_to_nir(copts, mod, *imp_bad, lopts);
-                check(bad_out.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && !bad_out.nir,
+                check(bad_out.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && !bad_out.nir,
                       (std::string("reject implicit imageblock non-zero slice ") + ftag).c_str(),
                       bad_out.error_detail);
                 if (bad_out.nir) ralloc_free(bad_out.nir);

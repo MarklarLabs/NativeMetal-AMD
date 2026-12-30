@@ -10,10 +10,10 @@
 //      spatial_denoise, temporal_denoise, mps_conv2d_wmma)
 //   5. gm_mesa_serialize_nir / gm_mesa_deserialize_nir round-trip parity & zero SPIR-V magic check.
 
-#include "gm_air_metadata.h"
-#include "gm_air_mpp.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
+#include "nm_air_metadata.h"
+#include "nm_air_mpp.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
 #include "gm_mesa_aco_bridge.h"
 #include "gm_nir_meta_compute.h"
 #include "nir_group_eval.h"
@@ -73,8 +73,8 @@ contains_spirv_magic(const std::vector<uint8_t> &bytes)
    return false;
 }
 
-const gm::air::AirEntryPointMeta *
-find_entry(const std::vector<gm::air::AirEntryPointMeta> &entries, const char *name)
+const nm::air::AirEntryPointMeta *
+find_entry(const std::vector<nm::air::AirEntryPointMeta> &entries, const char *name)
 {
    for (const auto &e : entries) {
       if (e.func_name == name)
@@ -85,8 +85,8 @@ find_entry(const std::vector<gm::air::AirEntryPointMeta> &entries, const char *n
 
 gm_aco_compiled_shader
 compile_air_kernel(enum radeon_family family,
-                   const gm::air::AirModule &mod,
-                   const gm::air::AirEntryPointMeta &entry,
+                   const nm::air::AirModule &mod,
+                   const nm::air::AirEntryPointMeta &entry,
                    bool enable_wmma_coalesce = true,
                    const uint32_t *local_size = nullptr)
 {
@@ -97,16 +97,16 @@ compile_air_kernel(enum radeon_family family,
       fail_res.error = "init target failed";
       return fail_res;
    }
-   gm::air::GmAirCompilerOptions c_opts;
+   nm::air::NmAirCompilerOptions c_opts = gm_mesa_make_amd_air_compiler_options(nullptr);
    c_opts.nir_options = &nir_opts;
-   gm::air::GmAirLoweringOptions lopts;
+   nm::air::NmAirLoweringOptions lopts;
    if (local_size) {
       lopts.local_size_override[0] = local_size[0];
       lopts.local_size_override[1] = local_size[1];
       lopts.local_size_override[2] = local_size[2];
    }
-   gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(c_opts, mod, entry, lopts);
-   if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+   nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(c_opts, mod, entry, lopts);
+   if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
       fail_res.error = "lower_air_to_nir failed: " + lowered.error_detail;
       return fail_res;
    }
@@ -123,8 +123,8 @@ compile_air_kernel(enum radeon_family family,
 void
 test_air_kernels_for_family(enum radeon_family family,
                             const char *fam_name,
-                            const gm::air::AirModule &mod,
-                            const std::vector<gm::air::AirEntryPointMeta> &entries)
+                            const nm::air::AirModule &mod,
+                            const std::vector<nm::air::AirEntryPointMeta> &entries)
 {
    auto run_one = [&](const char *kname,
                       const char *expected_isa,
@@ -376,11 +376,11 @@ test_air_kernels_for_family(enum radeon_family family,
       struct radeon_info n_rad = {};
       nir_shader_compiler_options n_nopts = {};
       CHECK(gm_mesa_init_gfx12_target(family, &n_rad, &n_nopts), "init_gfx12_target nested MPP");
-      gm::air::GmAirCompilerOptions n_copts;
+      nm::air::NmAirCompilerOptions n_copts = gm_mesa_make_amd_air_compiler_options(nullptr);
       n_copts.nir_options = &n_nopts;
-      gm::air::GmAirLoweringOptions n_lopts;
-      auto n_low = gm::air::lower_air_to_nir(n_copts, mod, *ne, n_lopts);
-      CHECK(n_low.status == gm::air::GM_AIR_OK && n_low.nir != nullptr,
+      nm::air::NmAirLoweringOptions n_lopts;
+      auto n_low = nm::air::lower_air_to_nir(n_copts, mod, *ne, n_lopts);
+      CHECK(n_low.status == nm::air::NM_AIR_OK && n_low.nir != nullptr,
             "nested MPP AIR -> NIR lowering must succeed");
       gm_mesa_cleanup_air_nir(n_low.nir);
       unsigned nir_barriers = 0u;
@@ -799,13 +799,13 @@ nir_stats(const nir_shader *nir)
 }
 
 bool
-load_air_fixture(const char *path, gm::air::AirModule &mod, std::string &err)
+load_air_fixture(const char *path, nm::air::AirModule &mod, std::string &err)
 {
    std::vector<uint8_t> bytes;
    if (!read_file_bytes(path, bytes))
       return false;
-   return gm::air::parse_air_bitcode(bytes.data(), bytes.size(), mod, err) &&
-          gm::air::parse_air_metadata(mod, err);
+   return nm::air::parse_air_bitcode(bytes.data(), bytes.size(), mod, err) &&
+          nm::air::parse_air_metadata(mod, err);
 }
 
 } // namespace
@@ -813,32 +813,32 @@ load_air_fixture(const char *path, gm::air::AirModule &mod, std::string &err)
 static void
 test_tensor_abi()
 {
-   using namespace gm::air;
+   using namespace nm::air;
    std::puts("=== Native AIR Tensor ABI Classification + Descriptor Lowering ===");
 
-   CHECK(kGmAirTensorDescBytes == 272u, "descriptor size");
-   CHECK(kGmAirTensorDescAddressOffset == 0u, "descriptor address offset");
-   CHECK(kGmAirTensorDescExtentsOffset == 8u, "descriptor extents offset");
-   CHECK(kGmAirTensorDescByteStridesOffset == 136u, "descriptor byte_strides offset");
-   CHECK(kGmAirTensorDescRankOffset == 264u, "descriptor rank offset");
-   CHECK(kGmAirTensorDescElementBytesOffset == 268u, "descriptor element_bytes offset");
-   CHECK(kGmAirTensorDescMaxRank == 16u, "descriptor max rank");
+   CHECK(kNmAirTensorDescBytes == 272u, "descriptor size");
+   CHECK(kNmAirTensorDescAddressOffset == 0u, "descriptor address offset");
+   CHECK(kNmAirTensorDescExtentsOffset == 8u, "descriptor extents offset");
+   CHECK(kNmAirTensorDescByteStridesOffset == 136u, "descriptor byte_strides offset");
+   CHECK(kNmAirTensorDescRankOffset == 264u, "descriptor rank offset");
+   CHECK(kNmAirTensorDescElementBytesOffset == 268u, "descriptor element_bytes offset");
+   CHECK(kNmAirTensorDescMaxRank == 16u, "descriptor max rank");
 
    {
       const uint64_t ext3[3] = {2u, 3u, 4u};
       const uint64_t str3[3] = {32u, 8u, 4u};
       const int32_t coord3[3] = {1, 2, 1};
       uint64_t off = 0u;
-      CHECK(gm_air_tensor_element_byte_offset(3u, ext3, str3, coord3, off) && off == 52u,
+      CHECK(nm_air_tensor_element_byte_offset(3u, ext3, str3, coord3, off) && off == 52u,
             "3D reversed-axis byte offset");
       const int32_t neg[3] = {-1, 0, 0};
-      CHECK(!gm_air_tensor_element_byte_offset(3u, ext3, str3, neg, off),
+      CHECK(!nm_air_tensor_element_byte_offset(3u, ext3, str3, neg, off),
             "negative coordinate must fail");
       const int32_t oob[3] = {4, 0, 0};
-      CHECK(!gm_air_tensor_element_byte_offset(3u, ext3, str3, oob, off),
+      CHECK(!nm_air_tensor_element_byte_offset(3u, ext3, str3, oob, off),
             "coordinate equal to extent must fail");
       const int32_t edge[3] = {3, 2, 1};
-      CHECK(gm_air_tensor_element_byte_offset(3u, ext3, str3, edge, off) && off == 60u,
+      CHECK(nm_air_tensor_element_byte_offset(3u, ext3, str3, edge, off) && off == 60u,
             "last in-bounds coordinate");
    }
    {
@@ -846,7 +846,7 @@ test_tensor_abi()
       const uint64_t str4[4] = {120u, 40u, 10u, 2u};
       const int32_t coord4[4] = {4, 3, 2, 1};
       uint64_t off = 0u;
-      CHECK(gm_air_tensor_element_byte_offset(4u, ext4, str4, coord4, off) && off == 238u,
+      CHECK(nm_air_tensor_element_byte_offset(4u, ext4, str4, coord4, off) && off == 238u,
             "4D reversed-axis half offset");
    }
    {
@@ -854,7 +854,7 @@ test_tensor_abi()
       const uint64_t str2[2] = {UINT64_MAX, 1u};
       const int32_t coord2[2] = {2, 1};
       uint64_t off = 0u;
-      CHECK(!gm_air_tensor_element_byte_offset(2u, ext2, str2, coord2, off),
+      CHECK(!nm_air_tensor_element_byte_offset(2u, ext2, str2, coord2, off),
             "byte offset overflow must fail");
    }
 
@@ -872,13 +872,13 @@ test_tensor_abi()
       unsigned min_loads;
       unsigned min_stores;
    };
-   const ExpectedSlot read3d[] = {{0u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 3u, 4u}};
-   const ExpectedSlot write2d[] = {{4u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u}};
-   const ExpectedSlot copy2d[] = {{3u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u},
-                                  {1u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u}};
-   const ExpectedSlot strided[] = {{0u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 1u, 4u},
-                                   {1u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u},
-                                   {2u, GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 4u, 2u}};
+   const ExpectedSlot read3d[] = {{0u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 3u, 4u}};
+   const ExpectedSlot write2d[] = {{4u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u}};
+   const ExpectedSlot copy2d[] = {{3u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u},
+                                  {1u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u}};
+   const ExpectedSlot strided[] = {{0u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 1u, 4u},
+                                   {1u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 2u, 4u},
+                                   {2u, NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, 4u, 2u}};
    const PositiveCase cases[] = {
       {"fixtures/air_tensor_read_3d.bc", "read_3d", read3d, 1u, 10u, 0u},
       {"fixtures/air_tensor_write_2d.bc", "write_2d", write2d, 1u, 7u, 1u},
@@ -896,7 +896,7 @@ test_tensor_abi()
       }
       const AirEntryPointMeta *e = find_entry(mod.entries, tc.entry);
       CHECK(e != nullptr, tc.entry);
-      std::vector<GmAirTensorSlotInfo> slots;
+      std::vector<NmAirTensorSlotInfo> slots;
       if (!classify_entry_tensor_slots(mod, *e, slots, &err)) {
          std::fprintf(stderr, "FAIL: classify %s: %s\n", tc.entry, err.c_str());
          ++g_fail;
@@ -914,7 +914,7 @@ test_tensor_abi()
          resource.kind = AirArgKind::Sampler;
          resource.arg_index = 4;
          mixed.inputs.push_back(resource);
-         std::vector<GmAirTensorSlotInfo> classified;
+         std::vector<NmAirTensorSlotInfo> classified;
          auto valid = [&]() { return classify_entry_tensor_slots(mod, mixed, classified, &err); };
          CHECK(valid(), "buffer, texture and sampler may share an index");
          mixed.inputs[3].location_index = 63;
@@ -939,7 +939,7 @@ test_tensor_abi()
          CHECK(slots[i].kind == tc.slots[i].kind, "tensor slot kind mismatch");
          CHECK(slots[i].rank == tc.slots[i].rank, "tensor rank mismatch");
          CHECK(slots[i].element_bytes == tc.slots[i].element_bytes, "tensor element bytes mismatch");
-         CHECK(slots[i].element_type == (tc.slots[i].element_bytes == 2u ? GM_AIR_FC_HALF : GM_AIR_FC_FLOAT),
+         CHECK(slots[i].element_type == (tc.slots[i].element_bytes == 2u ? NM_AIR_FC_HALF : NM_AIR_FC_FLOAT),
                "tensor scalar type mismatch");
       }
 
@@ -948,14 +948,14 @@ test_tensor_abi()
          struct radeon_info rad_info = {};
          nir_shader_compiler_options nir_opts = {};
          CHECK(gm_mesa_init_gfx12_target(family, &rad_info, &nir_opts), "init target");
-         GmAirCompilerOptions copts;
+         NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
          copts.nir_options = &nir_opts;
-         GmAirLoweringOptions lopts;
+         NmAirLoweringOptions lopts;
          lopts.local_size_override[0] = 64u;
          lopts.local_size_override[1] = 1u;
          lopts.local_size_override[2] = 1u;
-         GmAirNirOutput lowered = lower_air_to_nir(copts, mod, *e, lopts);
-         if (lowered.status != GM_AIR_OK || !lowered.nir) {
+         NmAirNirOutput lowered = lower_air_to_nir(copts, mod, *e, lopts);
+         if (lowered.status != NM_AIR_OK || !lowered.nir) {
             std::fprintf(stderr, "FAIL: lower %s: %s\n", tc.entry, lowered.error_detail.c_str());
             ++g_fail;
             continue;
@@ -963,13 +963,13 @@ test_tensor_abi()
          for (const auto &slot : slots) {
             const auto &bindings = lowered.meta.bindings;
             auto reflected = std::find_if(bindings.begin(), bindings.end(), [&](const auto &binding) {
-               return binding.kind == GM_AIR_BIND_BUFFER_DEVICE && binding.metal_index == slot.metal_index;
+               return binding.kind == NM_AIR_BIND_BUFFER_DEVICE && binding.metal_index == slot.metal_index;
             });
             CHECK(reflected != bindings.end(), "missing tensor reflection");
             CHECK(reflected->tensor_kind == slot.kind && reflected->tensor_rank == slot.rank &&
                   reflected->tensor_element_type == slot.element_type &&
                   reflected->tensor_element_bytes == slot.element_bytes &&
-                  reflected->buffer_size == kGmAirTensorDescBytes, "wrong descriptor reflection");
+                  reflected->buffer_size == kNmAirTensorDescBytes, "wrong descriptor reflection");
          }
          const NirStats st = nir_stats(lowered.nir);
          last_stats = st;
@@ -1005,7 +1005,7 @@ test_tensor_abi()
    auto expect_classify_fail = [&](const char *name, const char *needle) {
       const AirEntryPointMeta *e = find_entry(neg.entries, name);
       CHECK(e != nullptr, name);
-      std::vector<GmAirTensorSlotInfo> slots;
+      std::vector<NmAirTensorSlotInfo> slots;
       std::string err;
       const bool ok = classify_entry_tensor_slots(neg, *e, slots, &err);
       if (ok || err.find(needle) == std::string::npos) {
@@ -1026,11 +1026,11 @@ test_tensor_abi()
          ++g_fail;
          return;
       }
-      GmAirCompilerOptions copts;
+      NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
       copts.nir_options = &nir_opts;
-      GmAirLoweringOptions lopts;
-      GmAirNirOutput out = lower_air_to_nir(copts, neg, *e, lopts);
-      if (out.status == GM_AIR_OK || out.error_detail.find(needle) == std::string::npos) {
+      NmAirLoweringOptions lopts;
+      NmAirNirOutput out = lower_air_to_nir(copts, neg, *e, lopts);
+      if (out.status == NM_AIR_OK || out.error_detail.find(needle) == std::string::npos) {
          std::fprintf(stderr, "FAIL: %s lower expected '%s', got status=%d err='%s'\n",
                       name, needle, static_cast<int>(out.status), out.error_detail.c_str());
          if (out.nir)
@@ -1049,9 +1049,9 @@ test_tensor_abi()
       // Outside a whole-kernel product, a wrapper on the stack holds the same descriptor.
       const AirEntryPointMeta *e = find_entry(neg.entries, "wrapped_and_direct");
       CHECK(e != nullptr, "wrapped_and_direct");
-      std::vector<GmAirTensorSlotInfo> slots;
+      std::vector<NmAirTensorSlotInfo> slots;
       CHECK(classify_entry_tensor_slots(neg, *e, slots, nullptr) && slots.size() == 1u &&
-            slots[0].kind == GM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, "wrapped tensor keeps its descriptor");
+            slots[0].kind == NM_AIR_TENSOR_SLOT_GPU_DESCRIPTOR_272, "wrapped tensor keeps its descriptor");
    }
    expect_lower_fail("buffer_as_descriptor", "not a 272-byte GPU descriptor");
    expect_lower_fail("dynamic_rank", "rank");
@@ -1063,7 +1063,7 @@ test_tensor_abi()
 
 void test_mpp(const char *path, bool fixture)
 {
-   using namespace gm::air;
+   using namespace nm::air;
    std::vector<uint8_t> bytes;
    AirModule mod;
    std::string err;
@@ -1074,7 +1074,7 @@ void test_mpp(const char *path, bool fixture)
    MppMatmul plan;
    CHECK(match_mpp_matmul(mod, e, plan), "unrecognized MPP kernel");
    {
-      std::vector<GmAirTensorSlotInfo> slots;
+      std::vector<NmAirTensorSlotInfo> slots;
       std::string cerr;
       CHECK(classify_entry_tensor_slots(mod, e, slots, &cerr), cerr.c_str());
       CHECK(slots.size() == 3u, "MPP expected 3 tensor slots");
@@ -1082,12 +1082,12 @@ void test_mpp(const char *path, bool fixture)
       const uint32_t out_bytes = (plan.dtype_tag >= 2u || plan.output_fp32) ? 4u : 2u;
       for (size_t i = 0; i < 3u; ++i) {
          CHECK(slots[i].metal_index == i, "MPP metal_index");
-         CHECK(slots[i].kind == GM_AIR_TENSOR_SLOT_DATA_VA, "MPP tensor slot must be data VA");
+         CHECK(slots[i].kind == NM_AIR_TENSOR_SLOT_DATA_VA, "MPP tensor slot must be data VA");
          CHECK(slots[i].rank == 2u, "MPP tensor rank");
-         const uint32_t inputs[] = {GM_AIR_FC_HALF, GM_AIR_FC_BFLOAT, GM_AIR_FC_INT8, GM_AIR_FC_UINT8};
+         const uint32_t inputs[] = {NM_AIR_FC_HALF, NM_AIR_FC_BFLOAT, NM_AIR_FC_INT8, NM_AIR_FC_UINT8};
          CHECK(plan.dtype_tag < 4u, "unsupported MPP dtype");
-         const uint32_t output_type = plan.dtype_tag >= 2u ? GM_AIR_FC_INT32 :
-                                      plan.output_fp32 ? GM_AIR_FC_FLOAT : inputs[plan.dtype_tag];
+         const uint32_t output_type = plan.dtype_tag >= 2u ? NM_AIR_FC_INT32 :
+                                      plan.output_fp32 ? NM_AIR_FC_FLOAT : inputs[plan.dtype_tag];
          CHECK(slots[i].element_type == (i == 2u ? output_type : inputs[plan.dtype_tag]),
                "MPP tensor scalar type");
          CHECK(slots[i].element_bytes == (i < 2u ? in_bytes : out_bytes),
@@ -1139,18 +1139,18 @@ void test_mpp(const char *path, bool fixture)
    {
       auto &fn_obj = mod.functions[mod.values[e.func_val_id].index];
       auto &insts_ref = fn_obj.blocks[0].insts;
-      gm::air::AirFunction bar_fn;
+      nm::air::AirFunction bar_fn;
       bar_fn.name = "air.wg.barrier";
       bar_fn.is_declaration = true;
       const uint32_t bar_idx = static_cast<uint32_t>(mod.functions.size());
       mod.functions.push_back(bar_fn);
       const uint32_t bar_vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirValueRef vr;
-      vr.kind = gm::air::ValueKind::Function;
+      nm::air::AirValueRef vr;
+      vr.kind = nm::air::ValueKind::Function;
       vr.index = bar_idx;
       mod.values.push_back(vr);
-      gm::air::AirInst bcall;
-      bcall.kind = gm::air::InstKind::Call;
+      nm::air::AirInst bcall;
+      bcall.kind = nm::air::InstKind::Call;
       bcall.callee_val_id = bar_vid;
       insts_ref.insert(insts_ref.begin(), bcall);
       CHECK(!match_mpp_matmul(mod, e, plan), "barrier before MPP must fail closed");
@@ -1271,7 +1271,7 @@ const char *simd_elem_metal_name(SimdElem e) {
 }
 
 struct SimdAirBuilder {
-   gm::air::AirModule mod;
+   nm::air::AirModule mod;
    uint32_t t_void = 0, t_i1 = 0, t_i8 = 0, t_i16 = 0, t_i32 = 0, t_i64 = 0;
    uint32_t t_f16 = 0, t_bf16 = 0, t_f32 = 0;
    uint32_t t_v2i32 = 0, t_v2i64 = 0;
@@ -1279,47 +1279,47 @@ struct SimdAirBuilder {
 
    SimdAirBuilder() {
       mod.target_triple = "air64_v28-apple-macosx26.7.0";
-      t_void = add_type({gm::air::TypeKind::Void});
+      t_void = add_type({nm::air::TypeKind::Void});
       t_i1 = add_int_type(1);
       t_i8 = add_int_type(8);
       t_i16 = add_int_type(16);
       t_i32 = add_int_type(32);
       t_i64 = add_int_type(64);
-      t_f16 = add_type({gm::air::TypeKind::Half});
-      t_bf16 = add_type({gm::air::TypeKind::BFloat16});
-      t_f32 = add_type({gm::air::TypeKind::Float});
+      t_f16 = add_type({nm::air::TypeKind::Half});
+      t_bf16 = add_type({nm::air::TypeKind::BFloat16});
+      t_f32 = add_type({nm::air::TypeKind::Float});
       t_v2i32 = add_vec_type(t_i32, 2);
       t_v2i64 = add_vec_type(t_i64, 2);
    }
 
-   uint32_t add_type(gm::air::AirType t) {
+   uint32_t add_type(nm::air::AirType t) {
       const uint32_t id = static_cast<uint32_t>(mod.types.size());
       mod.types.push_back(std::move(t));
       return id;
    }
    uint32_t add_int_type(uint32_t bits) {
-      gm::air::AirType t{};
-      t.kind = gm::air::TypeKind::Integer;
+      nm::air::AirType t{};
+      t.kind = nm::air::TypeKind::Integer;
       t.bit_width = bits;
       return add_type(t);
    }
    uint32_t add_vec_type(uint32_t elem_tid, uint64_t count) {
-      gm::air::AirType t{};
-      t.kind = gm::air::TypeKind::Vector;
+      nm::air::AirType t{};
+      t.kind = nm::air::TypeKind::Vector;
       t.elem_type = elem_tid;
       t.count = count;
       return add_type(t);
    }
    uint32_t add_ptr_type(uint32_t elem_tid, uint32_t addr_space = 1u) {
-      gm::air::AirType t{};
-      t.kind = gm::air::TypeKind::Pointer;
+      nm::air::AirType t{};
+      t.kind = nm::air::TypeKind::Pointer;
       t.elem_type = elem_tid;
       t.addr_space = addr_space;
       return add_type(t);
    }
    uint32_t add_fn_type(uint32_t ret_tid, std::vector<uint32_t> params) {
-      gm::air::AirType t{};
-      t.kind = gm::air::TypeKind::Function;
+      nm::air::AirType t{};
+      t.kind = nm::air::TypeKind::Function;
       t.elem_type = ret_tid;
       t.fields = std::move(params);
       return add_type(t);
@@ -1341,48 +1341,48 @@ struct SimdAirBuilder {
       const uint32_t fty = add_fn_type(ret_tid, std::move(params));
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
       const uint32_t idx = static_cast<uint32_t>(mod.functions.size());
-      gm::air::AirFunction f{};
+      nm::air::AirFunction f{};
       f.name = name;
       f.value_id = vid;
       f.func_type_id = fty;
       f.is_declaration = true;
       mod.functions.push_back(std::move(f));
-      mod.values.push_back({gm::air::ValueKind::Function, fty, idx});
+      mod.values.push_back({nm::air::ValueKind::Function, fty, idx});
       return vid;
    }
 
    uint32_t add_const_int(uint32_t tid, uint64_t v) {
       const uint32_t cid = static_cast<uint32_t>(mod.constants.size());
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirConstant c{};
-      c.kind = gm::air::ValueKind::ConstInt;
+      nm::air::AirConstant c{};
+      c.kind = nm::air::ValueKind::ConstInt;
       c.type_id = tid;
       c.int_val = v;
       mod.constants.push_back(c);
-      mod.values.push_back({gm::air::ValueKind::ConstInt, tid, cid});
+      mod.values.push_back({nm::air::ValueKind::ConstInt, tid, cid});
       return vid;
    }
 
    uint32_t add_const_float(uint32_t tid, uint64_t raw_bits) {
       const uint32_t cid = static_cast<uint32_t>(mod.constants.size());
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirConstant c{};
-      c.kind = gm::air::ValueKind::ConstFloat;
+      nm::air::AirConstant c{};
+      c.kind = nm::air::ValueKind::ConstFloat;
       c.type_id = tid;
       c.int_val = raw_bits;
       mod.constants.push_back(c);
-      mod.values.push_back({gm::air::ValueKind::ConstFloat, tid, cid});
+      mod.values.push_back({nm::air::ValueKind::ConstFloat, tid, cid});
       return vid;
    }
 
    uint32_t add_const_null(uint32_t tid) {
       const uint32_t cid = static_cast<uint32_t>(mod.constants.size());
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirConstant c{};
-      c.kind = gm::air::ValueKind::ConstNull;
+      nm::air::AirConstant c{};
+      c.kind = nm::air::ValueKind::ConstNull;
       c.type_id = tid;
       mod.constants.push_back(c);
-      mod.values.push_back({gm::air::ValueKind::ConstNull, tid, cid});
+      mod.values.push_back({nm::air::ValueKind::ConstNull, tid, cid});
       return vid;
    }
 
@@ -1391,12 +1391,12 @@ struct SimdAirBuilder {
       const uint32_t vy = add_const_int(t_i32, static_cast<uint32_t>(y));
       const uint32_t cid = static_cast<uint32_t>(mod.constants.size());
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirConstant c{};
-      c.kind = gm::air::ValueKind::ConstAggregate;
+      nm::air::AirConstant c{};
+      c.kind = nm::air::ValueKind::ConstAggregate;
       c.type_id = t_v2i32;
       c.elems = {vx, vy};
       mod.constants.push_back(std::move(c));
-      mod.values.push_back({gm::air::ValueKind::ConstAggregate, t_v2i32, cid});
+      mod.values.push_back({nm::air::ValueKind::ConstAggregate, t_v2i32, cid});
       return vid;
    }
 
@@ -1405,18 +1405,18 @@ struct SimdAirBuilder {
       const uint32_t vy = add_const_int(t_i64, static_cast<uint64_t>(y));
       const uint32_t cid = static_cast<uint32_t>(mod.constants.size());
       const uint32_t vid = static_cast<uint32_t>(mod.values.size());
-      gm::air::AirConstant c{};
-      c.kind = gm::air::ValueKind::ConstAggregate;
+      nm::air::AirConstant c{};
+      c.kind = nm::air::ValueKind::ConstAggregate;
       c.type_id = t_v2i64;
       c.elems = {vx, vy};
       mod.constants.push_back(std::move(c));
-      mod.values.push_back({gm::air::ValueKind::ConstAggregate, t_v2i64, cid});
+      mod.values.push_back({nm::air::ValueKind::ConstAggregate, t_v2i64, cid});
       return vid;
    }
 
    struct KernelArgSpec {
       uint32_t type_id;
-      gm::air::AirArgKind kind;
+      nm::air::AirArgKind kind;
       uint32_t loc;
       uint32_t access;
       uint32_t addr_space;
@@ -1431,7 +1431,7 @@ struct SimdAirBuilder {
       const uint32_t fty = add_fn_type(t_void, ptys);
       const uint32_t fvid = static_cast<uint32_t>(mod.values.size());
       fn_idx = static_cast<uint32_t>(mod.functions.size());
-      gm::air::AirFunction f{};
+      nm::air::AirFunction f{};
       f.name = name;
       f.value_id = fvid;
       f.func_type_id = fty;
@@ -1444,25 +1444,25 @@ struct SimdAirBuilder {
          const uint32_t avid = f.local_value_base + lidx;
          f.arg_value_ids.push_back(avid);
          f.arg_type_ids.push_back(args[i].type_id);
-         f.local_values.push_back({gm::air::ValueKind::Argument, args[i].type_id, static_cast<uint32_t>(i)});
+         f.local_values.push_back({nm::air::ValueKind::Argument, args[i].type_id, static_cast<uint32_t>(i)});
          f.inst_locs.push_back({0, 0});
       }
       mod.functions.push_back(std::move(f));
-      mod.values.push_back({gm::air::ValueKind::Function, fty, fn_idx});
+      mod.values.push_back({nm::air::ValueKind::Function, fty, fn_idx});
 
-      gm::air::AirEntryPointMeta ep{};
-      ep.stage = gm::air::AirStage::Compute;
+      nm::air::AirEntryPointMeta ep{};
+      ep.stage = nm::air::AirStage::Compute;
       ep.func_val_id = fvid;
       ep.func_name = name;
       ep.reqd_workgroup_size[0] = wg_x;
       ep.reqd_workgroup_size[1] = wg_y;
       ep.reqd_workgroup_size[2] = wg_z;
       for (size_t i = 0; i < args.size(); ++i) {
-         gm::air::AirArgMeta am{};
+         nm::air::AirArgMeta am{};
          am.arg_index = static_cast<uint32_t>(i);
          am.kind = args[i].kind;
          am.location_index = args[i].loc;
-         am.has_location_index = (args[i].kind == gm::air::AirArgKind::Buffer);
+         am.has_location_index = (args[i].kind == nm::air::AirArgKind::Buffer);
          am.address_space = args[i].addr_space;
          am.access = args[i].access;
          am.type_name = args[i].type_name;
@@ -1474,14 +1474,14 @@ struct SimdAirBuilder {
 
    uint32_t arg_vid(size_t i) const { return mod.functions[fn_idx].arg_value_ids[i]; }
 
-   uint32_t emit_inst(gm::air::AirInst inst, bool has_result) {
+   uint32_t emit_inst(nm::air::AirInst inst, bool has_result) {
       auto &fn = mod.functions[fn_idx];
       const uint32_t iidx = static_cast<uint32_t>(fn.blocks[0].insts.size());
       if (has_result) {
          const uint32_t lidx = static_cast<uint32_t>(fn.local_values.size());
          const uint32_t vid = fn.local_value_base + lidx;
          inst.value_id = vid;
-         fn.local_values.push_back({gm::air::ValueKind::Instruction, inst.type_id, lidx});
+         fn.local_values.push_back({nm::air::ValueKind::Instruction, inst.type_id, lidx});
          fn.inst_locs.push_back({0u, iidx});
          fn.blocks[0].insts.push_back(std::move(inst));
          return vid;
@@ -1494,8 +1494,8 @@ struct SimdAirBuilder {
    uint32_t emit_call(uint32_t callee_vid, std::vector<uint32_t> ops) {
       const auto *fn = mod.lookup_function(callee_vid);
       const uint32_t ret_tid = mod.types[fn->func_type_id].elem_type;
-      gm::air::AirInst inst{};
-      inst.kind = gm::air::InstKind::Call;
+      nm::air::AirInst inst{};
+      inst.kind = nm::air::InstKind::Call;
       inst.type_id = ret_tid;
       inst.aux_type_id = fn->func_type_id;
       inst.callee_val_id = callee_vid;
@@ -1504,8 +1504,8 @@ struct SimdAirBuilder {
    }
 
    void finish_kernel() {
-      gm::air::AirInst ret{};
-      ret.kind = gm::air::InstKind::Ret;
+      nm::air::AirInst ret{};
+      ret.kind = nm::air::InstKind::Ret;
       ret.type_id = t_void;
       emit_inst(std::move(ret), false);
       mod.precompute_type_layouts();
@@ -1523,8 +1523,8 @@ struct ZeroLdsCaseResult {
 };
 
 ZeroLdsCaseResult
-run_zero_lds_case(const gm::air::AirModule &mod,
-                  const gm::air::AirEntryPointMeta &entry,
+run_zero_lds_case(const nm::air::AirModule &mod,
+                  const nm::air::AirEntryPointMeta &entry,
                   uint32_t eval_threads,
                   gm_test::HostMemory *mem,
                   const std::vector<uint64_t> &slot_vas,
@@ -1534,16 +1534,16 @@ run_zero_lds_case(const gm::air::AirModule &mod,
    struct radeon_info rad0 = {};
    nir_shader_compiler_options nopts0 = {};
    if (!gm_mesa_init_gfx12_target(CHIP_GFX1200, &rad0, &nopts0)) return out;
-   gm::air::GmAirCompilerOptions copts;
+   nm::air::NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
    copts.nir_options = &nopts0;
-   gm::air::GmAirLoweringOptions lopts;
+   nm::air::NmAirLoweringOptions lopts;
    if (override_local_size) {
       lopts.local_size_override[0] = eval_threads;
       lopts.local_size_override[1] = 1;
       lopts.local_size_override[2] = 1;
    }
-   auto lowered = gm::air::lower_air_to_nir(copts, mod, entry, lopts);
-   if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
+   auto lowered = nm::air::lower_air_to_nir(copts, mod, entry, lopts);
+   if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
       std::fprintf(stderr, "FAIL [%s]: lower_air_to_nir: %s\n", entry.func_name.c_str(), lowered.error_detail.c_str());
       return out;
    }
@@ -1706,10 +1706,10 @@ test_zero_lds_simd_matrix_wmma()
                                   : b.add_const_float(scd, simd_encode(sp.cd, 2.0));
 
       b.begin_kernel(sp.name,
-                     {{pab, gm::air::AirArgKind::Buffer, 0, 1, 1, simd_elem_metal_name(sp.ab), "a"},
-                      {pab, gm::air::AirArgKind::Buffer, 1, 1, 1, simd_elem_metal_name(sp.ab), "b"},
-                      {pcd, gm::air::AirArgKind::Buffer, 2, 1, 1, simd_elem_metal_name(sp.cd), "c"},
-                      {pcd, gm::air::AirArgKind::Buffer, 3, 2, 1, simd_elem_metal_name(sp.cd), "d"}},
+                     {{pab, nm::air::AirArgKind::Buffer, 0, 1, 1, simd_elem_metal_name(sp.ab), "a"},
+                      {pab, nm::air::AirArgKind::Buffer, 1, 1, 1, simd_elem_metal_name(sp.ab), "b"},
+                      {pcd, nm::air::AirArgKind::Buffer, 2, 1, 1, simd_elem_metal_name(sp.cd), "c"},
+                      {pcd, nm::air::AirArgKind::Buffer, 3, 2, 1, simd_elem_metal_name(sp.cd), "d"}},
                      sp.variable_wg ? 0u : sp.wg_x, sp.variable_wg ? 0u : 1u, sp.variable_wg ? 0u : 1u);
       const uint32_t ma = b.emit_call(fn_load_ab, {b.arg_vid(0), c_orig, c_stride8, c_false});
       const uint32_t mb = b.emit_call(fn_load_ab, {b.arg_vid(1), c_orig, c_stride8, sp.trans_b ? c_true : c_false});
@@ -1809,37 +1809,37 @@ test_zero_lds_simd_matrix_wmma()
       const uint32_t c_i32_1 = b.add_const_int(b.t_i32, 1);
 
       b.begin_kernel("wmma_thread_elements_readback",
-                     {{pf16, gm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
-                      {pf16, gm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
-                      {pf32, gm::air::AirArgKind::Buffer, 2, 2, 1, "float", "out"},
-                      {b.t_i32, gm::air::AirArgKind::ThreadIndexInSimdgroup, 0, 0, 0, "uint", "lane"}},
+                     {{pf16, nm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
+                      {pf16, nm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
+                      {pf32, nm::air::AirArgKind::Buffer, 2, 2, 1, "float", "out"},
+                      {b.t_i32, nm::air::AirArgKind::ThreadIndexInSimdgroup, 0, 0, 0, "uint", "lane"}},
                      32, 1, 1);
       const uint32_t ma = b.emit_call(fn_load, {b.arg_vid(0), c_orig, c_s8, c_false});
       const uint32_t mb = b.emit_call(fn_load, {b.arg_vid(1), c_orig, c_s8, c_false});
       const uint32_t md = b.emit_call(fn_mac, {ma, mb, c_z});
       // Extract thread_elements()[0] and [1] from hardware cmat_var and write out[lane*2 + 0/1].
-      gm::air::AirInst ex0{gm::air::InstKind::ExtractElement};
+      nm::air::AirInst ex0{nm::air::InstKind::ExtractElement};
       ex0.type_id = b.t_f32; ex0.operands = {md, c_i64_0};
       const uint32_t e0 = b.emit_inst(ex0, true);
-      gm::air::AirInst ex1{gm::air::InstKind::ExtractElement};
+      nm::air::AirInst ex1{nm::air::InstKind::ExtractElement};
       ex1.type_id = b.t_f32; ex1.operands = {md, c_i64_1};
       const uint32_t e1 = b.emit_inst(ex1, true);
-      gm::air::AirInst dbl{gm::air::InstKind::BinOp};
+      nm::air::AirInst dbl{nm::air::InstKind::BinOp};
       dbl.type_id = b.t_i32; dbl.opcode = 0u; /* add(lane, lane) = lane * 2 */ dbl.operands = {b.arg_vid(3), b.arg_vid(3)};
       const uint32_t idx0 = b.emit_inst(dbl, true);
-      gm::air::AirInst add1{gm::air::InstKind::BinOp};
+      nm::air::AirInst add1{nm::air::InstKind::BinOp};
       add1.type_id = b.t_i32; add1.opcode = 0u; /* add */ add1.operands = {idx0, c_i32_1};
       const uint32_t idx1 = b.emit_inst(add1, true);
-      gm::air::AirInst gep0{gm::air::InstKind::Gep};
+      nm::air::AirInst gep0{nm::air::InstKind::Gep};
       gep0.type_id = pf32; gep0.aux_type_id = b.t_f32; gep0.inbounds = true; gep0.operands = {b.arg_vid(2), idx0};
       const uint32_t p0 = b.emit_inst(gep0, true);
-      gm::air::AirInst gep1{gm::air::InstKind::Gep};
+      nm::air::AirInst gep1{nm::air::InstKind::Gep};
       gep1.type_id = pf32; gep1.aux_type_id = b.t_f32; gep1.inbounds = true; gep1.operands = {b.arg_vid(2), idx1};
       const uint32_t p1 = b.emit_inst(gep1, true);
-      gm::air::AirInst st0{gm::air::InstKind::Store};
+      nm::air::AirInst st0{nm::air::InstKind::Store};
       st0.type_id = b.t_void; st0.alignment = 4; st0.operands = {p0, e0};
       b.emit_inst(st0, false);
-      gm::air::AirInst st1{gm::air::InstKind::Store};
+      nm::air::AirInst st1{nm::air::InstKind::Store};
       st1.type_id = b.t_void; st1.alignment = 4; st1.operands = {p1, e1};
       b.emit_inst(st1, false);
       b.finish_kernel();
@@ -1898,10 +1898,10 @@ test_zero_lds_simd_matrix_wmma()
       const uint32_t c_z = b.add_const_null(mf16);
 
       b.begin_kernel("wmma_chain_f16_acc_a_b",
-                     {{pf16, gm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
-                      {pf16, gm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
-                      {pf16, gm::air::AirArgKind::Buffer, 2, 1, 1, "half", "c"},
-                      {pf16, gm::air::AirArgKind::Buffer, 3, 2, 1, "half", "d"}},
+                     {{pf16, nm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
+                      {pf16, nm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
+                      {pf16, nm::air::AirArgKind::Buffer, 2, 1, 1, "half", "c"},
+                      {pf16, nm::air::AirArgKind::Buffer, 3, 2, 1, "half", "d"}},
                      32, 1, 1);
       const uint32_t ma = b.emit_call(fn_load, {b.arg_vid(0), c_orig, c_s8, c_f});
       const uint32_t mb = b.emit_call(fn_load, {b.arg_vid(1), c_orig, c_s8, c_f});
@@ -1991,9 +1991,9 @@ test_zero_lds_simd_matrix_wmma()
       const uint32_t c_z = b.add_const_null(mf32);
 
       b.begin_kernel(kname,
-                     {{pf16, gm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
-                      {pf16, gm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
-                      {pf32, gm::air::AirArgKind::Buffer, 2, 2, 1, "float", "d"}},
+                     {{pf16, nm::air::AirArgKind::Buffer, 0, 1, 1, "half", "a"},
+                      {pf16, nm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
+                      {pf32, nm::air::AirArgKind::Buffer, 2, 2, 1, "float", "d"}},
                      32, 1, 1);
       const uint32_t bnd = (mode == 0) ? bnd_big : bnd_small;
       const uint32_t ma = b.emit_call(fn_load3, {b.arg_vid(0), bnd, str32, o00});
@@ -2063,14 +2063,14 @@ test_zero_lds_simd_matrix_wmma()
       const uint32_t c_poison_h = b.add_const_float(b.t_f16, simd_encode(SimdElem::F16, 999.0));
 
       b.begin_kernel("wmma_hazard_store_invalidation",
-                     {{pf16, gm::air::AirArgKind::Buffer, 0, 3, 1, "half", "a"},
-                      {pf16, gm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
-                      {pf32, gm::air::AirArgKind::Buffer, 2, 2, 1, "float", "d"}},
+                     {{pf16, nm::air::AirArgKind::Buffer, 0, 3, 1, "half", "a"},
+                      {pf16, nm::air::AirArgKind::Buffer, 1, 1, 1, "half", "b"},
+                      {pf32, nm::air::AirArgKind::Buffer, 2, 2, 1, "float", "d"}},
                      32, 1, 1);
       const uint32_t ma = b.emit_call(fn_load, {b.arg_vid(0), c_orig, c_s8, c_f});
       const uint32_t mb = b.emit_call(fn_load, {b.arg_vid(1), c_orig, c_s8, c_f});
       // Clobber A[0] in device memory AFTER ma was loaded!
-      gm::air::AirInst clobber{gm::air::InstKind::Store};
+      nm::air::AirInst clobber{nm::air::InstKind::Store};
       clobber.type_id = b.t_void; clobber.alignment = 2; clobber.operands = {b.arg_vid(0), c_poison_h};
       b.emit_inst(clobber, false);
       const uint32_t md = b.emit_call(fn_mac, {ma, mb, c_z});
@@ -2137,13 +2137,13 @@ main(int argc, char **argv)
       return 1;
    }
 
-   gm::air::AirModule mod;
+   nm::air::AirModule mod;
    std::string perr;
-   if (!gm::air::parse_air_bitcode(bc.data(), bc.size(), mod, perr)) {
+   if (!nm::air::parse_air_bitcode(bc.data(), bc.size(), mod, perr)) {
       std::fprintf(stderr, "FATAL: parse_air_bitcode failed: %s\n", perr.c_str());
       return 1;
    }
-   if (!gm::air::parse_air_metadata(mod, perr)) {
+   if (!nm::air::parse_air_metadata(mod, perr)) {
       std::fprintf(stderr, "FATAL: parse_air_metadata failed: %s\n", perr.c_str());
       return 1;
    }

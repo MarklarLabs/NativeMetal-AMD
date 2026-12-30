@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Project README & Compiler Structure
+    url: https://github.com/MarklarLabs/NativeMetal-AMD/blob/main/amd/STRUCTURE.md
+    about: Read GFX12 compiler architecture, sources.mk layout, and dual-Mesa offline verification instructions before opening an issue.
+  - name: Shared AIR Frontend (InSnh-Gd/NativeMetal)
+    url: https://github.com/InSnh-Gd/NativeMetal/issues
+    about: Report backend-neutral MTLB, LLVM bitcode, or AIR-to-NIR frontend issues upstream in InSnh-Gd/NativeMetal.
+  - name: Marklar Labs Engineering & Clean-Room Charter
+    url: https://github.com/MarklarLabs/.github/blob/main/CHARTER.md
+    about: Review organization-wide clean-room, licensing, and offline verification standards.
+  - name: Security Vulnerability Reporting
+    url: https://github.com/MarklarLabs/NativeMetal-AMD/blob/main/SECURITY.md
+    about: Report parser, ABI, or compiler memory-safety vulnerabilities privately rather than in public issues.
+  - name: Contributing Guide
+    url: https://github.com/MarklarLabs/NativeMetal-AMD/blob/main/CONTRIBUTING.md
+    about: Upstream sync workflow, dual-Mesa verification gates, and PR checklist.

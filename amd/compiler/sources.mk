@@ -3,43 +3,9 @@
 # Set COMPILER_DIR before including (defaults to the directory containing this file).
 
 COMPILER_DIR ?= $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
+AIR_COMPILER_DIR ?= $(COMPILER_DIR)/../../air/compiler
 
-BITCODE_SRCS := \
-	$(COMPILER_DIR)/bitcode/gm_bitcode_stream.cpp \
-	$(COMPILER_DIR)/bitcode/gm_bitcode_tables.cpp \
-	$(COMPILER_DIR)/bitcode/gm_bitcode_func.cpp
-
-AIR_TO_NIR_SRCS := \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_driver.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_stitch.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_types_args.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_constants.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_mem_cast.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_tex_img.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_intrinsics.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_icb_render.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_wmma_tensor.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_simd_matrix.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_tensor_ops.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_tensor_matmul.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_tensor_products.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_tensor_conv.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_mesh_tess_tile.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_log.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_rt.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_rt_cm.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_insts.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_ptr_prepass.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_sccp.cpp \
-	$(COMPILER_DIR)/air_to_nir/gm_air_to_nir_cfg.cpp
-
-AIR_FRONTEND_SRCS := \
-	$(COMPILER_DIR)/gm_mtlb_parser.cpp \
-	$(BITCODE_SRCS) \
-	$(COMPILER_DIR)/gm_air_metadata.cpp \
-	$(COMPILER_DIR)/gm_air_mpp.cpp \
-	$(COMPILER_DIR)/gm_air_log.cpp \
-	$(AIR_TO_NIR_SRCS)
+include $(AIR_COMPILER_DIR)/sources.mk
 
 ACO_BRIDGE_SRCS := \
 	$(COMPILER_DIR)/aco_bridge/gm_mesa_aco_target_partial.cpp \

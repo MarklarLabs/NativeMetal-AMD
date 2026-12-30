@@ -4,7 +4,7 @@
 // GFX12 (Navi 44 / Navi 48) Task (Metal Object), NGG Mesh, and Post-Tessellation
 // Vertex (NGG TES) lowering & ACO compilation bridge.
 #include "gm_mesa_gfx_internal.h"
-#include "../gm_vertex_fetch.h"
+#include "nm_vertex_fetch.h"
 
 #include "amd/common/ac_shader_util.h"
 #include "compiler/nir/nir_tcs_info.h"
@@ -1012,7 +1012,7 @@ gm_mesa_compile_tess_ctrl_passthrough_gfx12(const struct radeon_info *rad_info,
             fetch_attr[loc] = &a;
       }
       const GmVertexAttribute *a = fetch_attr[loc];
-      if (!a || a->format == GM_VTX_FMT_INVALID || a->buffer_index >= kGmGfx12MaxVertexBuffers) {
+      if (!a || a->format == NM_VTX_FMT_INVALID || a->buffer_index >= kGmGfx12MaxVertexBuffers) {
          res.error = "vertex descriptor lacks attribute(" + std::to_string(loc) + ")";
          return res;
       }
@@ -1101,7 +1101,7 @@ gm_mesa_compile_tess_ctrl_passthrough_gfx12(const struct radeon_info *rad_info,
       nir_def *off = nir_iadd_imm(&b, nir_imul(&b, nir_u2u64(&b, index),
                                                nir_u2u64(&b, nir_channel(&b, e, 3))),
                                   a.offset);
-      return gm::gfx_detail::emit_bounded_vertex_fetch(b, a.format, nir_pack_64_2x32(&b, nir_trim_vector(&b, e, 2)),
+      return nm::gfx_detail::emit_bounded_vertex_fetch(b, a.format, nir_pack_64_2x32(&b, nir_trim_vector(&b, e, 2)),
                                                        nir_channel(&b, e, 2), off);
    };
 

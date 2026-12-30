@@ -1,0 +1,17 @@
+# NativeMetal-AMD code ownership rules
+# Maintainer review is required for AIR/Mesa ABI boundaries, ACO/GFX lowering, CI, and governance.
+
+* @InSnh-Gd
+
+# Shared backend-neutral AIR -> NIR frontend (synced from InSnh-Gd/NativeMetal)
+/air/ @InSnh-Gd
+
+# AMD RDNA / GFX12 ACO bridge, graphics bridge, meta shaders, and tests
+/amd/ @InSnh-Gd
+
+# GitHub governance, workflows, and security policy
+/.github/ @InSnh-Gd
+/CONTRIBUTING.md @InSnh-Gd
+/SECURITY.md @InSnh-Gd
+/AGENTS.md @InSnh-Gd
+/README.md @InSnh-Gd

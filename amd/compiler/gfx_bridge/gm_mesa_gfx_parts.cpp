@@ -63,7 +63,7 @@ gm_mesa_compile_vs_prolog_gfx12(const struct radeon_info *rad_info,
          pinfo.instance_rate_inputs |= (1u << attr.attribute_index);
          pinfo.zero_divisors |= (1u << attr.attribute_index);
       }
-      if (attr.format == GM_VTX_FMT_BGRA8_NORM)
+      if (attr.format == NM_VTX_FMT_BGRA8_NORM)
          pinfo.post_shuffle |= (1u << attr.attribute_index);
    }
    pinfo.num_attributes = max_attr ? max_attr : 1u;

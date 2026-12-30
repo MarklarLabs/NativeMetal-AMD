@@ -7,10 +7,10 @@
 
 #include "gm_mesa_aco_bridge.h"
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
-#include "gm_mtlb_parser.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
+#include "nm_mtlb_parser.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -135,22 +135,22 @@ static std::string normalize_reason(const std::string &raw) {
     return s;
 }
 
-static const char *status_label(gm::air::GmAirStatus st) {
+static const char *status_label(nm::air::NmAirStatus st) {
     switch (st) {
-    case gm::air::GM_AIR_OK: return "OK";
-    case gm::air::GM_AIR_ERR_INVALID_ARGUMENT: return "INVALID_ARG";
-    case gm::air::GM_AIR_ERR_MTLB_PARSE: return "MTLB_PARSE";
-    case gm::air::GM_AIR_ERR_BITCODE_PARSE: return "BITCODE_PARSE";
-    case gm::air::GM_AIR_ERR_METADATA_PARSE: return "METADATA_PARSE";
-    case gm::air::GM_AIR_ERR_FUNCTION_NOT_FOUND: return "FN_NOT_FOUND";
-    case gm::air::GM_AIR_ERR_UNSUPPORTED_STAGE: return "UNSUPPORTED_STAGE";
-    case gm::air::GM_AIR_ERR_UNSUPPORTED_OPCODE: return "UNSUPPORTED_OPCODE";
-    case gm::air::GM_AIR_ERR_UNSUPPORTED_INTRINSIC: return "UNSUPPORTED_INTRINSIC";
-    case gm::air::GM_AIR_ERR_MISSING_REQUIRED_FC: return "MISSING_FC";
-    case gm::air::GM_AIR_ERR_MISSING_LINKED_FUNCTION: return "MISSING_LINKED";
-    case gm::air::GM_AIR_ERR_BUDGET_EXCEEDED: return "BUDGET_EXCEEDED";
-    case gm::air::GM_AIR_ERR_NIR_LOWERING_FAILED: return "NIR_LOWERING_FAILED";
-    case gm::air::GM_AIR_ERR_BACKEND_UNAVAILABLE: return "BACKEND_UNAVAILABLE";
+    case nm::air::NM_AIR_OK: return "OK";
+    case nm::air::NM_AIR_ERR_INVALID_ARGUMENT: return "INVALID_ARG";
+    case nm::air::NM_AIR_ERR_MTLB_PARSE: return "MTLB_PARSE";
+    case nm::air::NM_AIR_ERR_BITCODE_PARSE: return "BITCODE_PARSE";
+    case nm::air::NM_AIR_ERR_METADATA_PARSE: return "METADATA_PARSE";
+    case nm::air::NM_AIR_ERR_FUNCTION_NOT_FOUND: return "FN_NOT_FOUND";
+    case nm::air::NM_AIR_ERR_UNSUPPORTED_STAGE: return "UNSUPPORTED_STAGE";
+    case nm::air::NM_AIR_ERR_UNSUPPORTED_OPCODE: return "UNSUPPORTED_OPCODE";
+    case nm::air::NM_AIR_ERR_UNSUPPORTED_INTRINSIC: return "UNSUPPORTED_INTRINSIC";
+    case nm::air::NM_AIR_ERR_MISSING_REQUIRED_FC: return "MISSING_FC";
+    case nm::air::NM_AIR_ERR_MISSING_LINKED_FUNCTION: return "MISSING_LINKED";
+    case nm::air::NM_AIR_ERR_BUDGET_EXCEEDED: return "BUDGET_EXCEEDED";
+    case nm::air::NM_AIR_ERR_NIR_LOWERING_FAILED: return "NIR_LOWERING_FAILED";
+    case nm::air::NM_AIR_ERR_BACKEND_UNAVAILABLE: return "BACKEND_UNAVAILABLE";
     }
     return "UNKNOWN";
 }
@@ -183,43 +183,43 @@ static std::string strip_vis_fn_suffix(const std::string &name) {
     return name;
 }
 
-static std::shared_ptr<gm::air::AirModule> make_synthetic_stub_module(
-    const gm::air::AirModule &host_mod,
+static std::shared_ptr<nm::air::AirModule> make_synthetic_stub_module(
+    const nm::air::AirModule &host_mod,
     const std::string &fn_name,
     uint32_t ret_tid,
     const std::vector<uint32_t> &arg_tids) {
-    auto stub = std::make_shared<gm::air::AirModule>();
+    auto stub = std::make_shared<nm::air::AirModule>();
     stub->types = host_mod.types;
     stub->data_layout = host_mod.data_layout;
     stub->target_triple = host_mod.target_triple;
     stub->values.emplace_back(); // reserve index 0
 
-    gm::air::AirFunction sf;
+    nm::air::AirFunction sf;
     sf.name = fn_name;
     sf.is_declaration = false;
     sf.arg_type_ids = arg_tids;
     for (size_t i = 0; i < arg_tids.size(); ++i) {
         const uint32_t vid = static_cast<uint32_t>(stub->values.size());
-        gm::air::AirValueRef vr;
-        vr.kind = gm::air::ValueKind::Argument;
+        nm::air::AirValueRef vr;
+        vr.kind = nm::air::ValueKind::Argument;
         vr.index = static_cast<uint32_t>(i);
         vr.type_id = arg_tids[i];
         stub->values.push_back(vr);
         sf.arg_value_ids.push_back(vid);
     }
-    gm::air::AirBasicBlock bb;
-    gm::air::AirInst ret;
-    ret.kind = gm::air::InstKind::Ret;
+    nm::air::AirBasicBlock bb;
+    nm::air::AirInst ret;
+    ret.kind = nm::air::InstKind::Ret;
     const bool is_void = (ret_tid >= stub->types.size() ||
-                          stub->types[ret_tid].kind == gm::air::TypeKind::Void);
+                          stub->types[ret_tid].kind == nm::air::TypeKind::Void);
     if (!is_void) {
-        gm::air::AirConstant z;
-        z.kind = gm::air::ValueKind::ConstNull;
+        nm::air::AirConstant z;
+        z.kind = nm::air::ValueKind::ConstNull;
         z.type_id = ret_tid;
         stub->constants.push_back(z);
         const uint32_t z_vid = static_cast<uint32_t>(stub->values.size());
-        gm::air::AirValueRef vr;
-        vr.kind = gm::air::ValueKind::ConstNull;
+        nm::air::AirValueRef vr;
+        vr.kind = nm::air::ValueKind::ConstNull;
         vr.index = 0u;
         vr.type_id = ret_tid;
         stub->values.push_back(vr);
@@ -233,10 +233,10 @@ static std::shared_ptr<gm::air::AirModule> make_synthetic_stub_module(
 }
 
 static void populate_synthetic_bindings(
-    const gm::air::AirModule &mod,
-    const gm::air::AirEntryPointMeta &entry,
-    gm::air::GmAirLoweringOptions &lopts,
-    std::vector<std::shared_ptr<gm::air::AirModule>> &keep_alive) {
+    const nm::air::AirModule &mod,
+    const nm::air::AirEntryPointMeta &entry,
+    nm::air::NmAirLoweringOptions &lopts,
+    std::vector<std::shared_ptr<nm::air::AirModule>> &keep_alive) {
     for (const auto &cf : mod.functions) {
         if (!cf.is_declaration) continue;
         const std::string base = strip_vis_fn_suffix(cf.name);
@@ -247,20 +247,20 @@ static void populate_synthetic_bindings(
         }
         auto stub = make_synthetic_stub_module(mod, base, ret_tid, cf.arg_type_ids);
         keep_alive.push_back(stub);
-        gm::air::GmAirLinkedFunctionTarget tgt;
+        nm::air::NmAirLinkedFunctionTarget tgt;
         tgt.module = stub;
         tgt.entry_name = base;
         lopts.linked_functions[base] = tgt;
         lopts.linked_functions[cf.name] = tgt;
     }
 
-    const gm::air::AirFunction *efn = mod.find_function_by_name(entry.func_name);
+    const nm::air::AirFunction *efn = mod.find_function_by_name(entry.func_name);
     if (!efn) return;
     uint32_t vft_ret_tid = 0u;
     bool found_vft_call = false;
     for (const auto &bb : efn->blocks) {
         for (const auto &ins : bb.insts) {
-            if (ins.kind == gm::air::InstKind::Call && !mod.lookup_function(ins.callee_val_id)) {
+            if (ins.kind == nm::air::InstKind::Call && !mod.lookup_function(ins.callee_val_id)) {
                 vft_ret_tid = ins.type_id;
                 found_vft_call = true;
                 break;
@@ -269,12 +269,12 @@ static void populate_synthetic_bindings(
         if (found_vft_call) break;
     }
     for (const auto &arg : entry.inputs) {
-        if (arg.kind != gm::air::AirArgKind::VisibleFunctionTable) continue;
+        if (arg.kind != nm::air::AirArgKind::VisibleFunctionTable) continue;
         if (lopts.visible_function_tables.count(arg.location_index)) continue;
         const std::string stub_name = "__corpus_synth_vft_loc" + std::to_string(arg.location_index);
         auto stub = make_synthetic_stub_module(mod, stub_name, vft_ret_tid, {});
         keep_alive.push_back(stub);
-        gm::air::GmAirLinkedFunctionTarget tgt;
+        nm::air::NmAirLinkedFunctionTarget tgt;
         tgt.module = stub;
         tgt.entry_name = stub_name;
         lopts.visible_function_tables[arg.location_index].push_back(tgt);
@@ -282,7 +282,7 @@ static void populate_synthetic_bindings(
 }
 
 static FunctionRunResult run_single_function_inproc(
-    const gm::air::MtlbFunctionEntry &fn,
+    const nm::air::MtlbFunctionEntry &fn,
     enum radeon_family family,
     const struct radeon_info &rad_info,
     const nir_shader_compiler_options &nir_opts,
@@ -293,19 +293,19 @@ static FunctionRunResult run_single_function_inproc(
     FunctionRunResult res;
     std::string err;
 
-    gm::air::AirModule mod;
-    if (!gm::air::parse_air_bitcode(fn.bitcode_ptr, fn.bitcode_size, mod, err)) {
+    nm::air::AirModule mod;
+    if (!nm::air::parse_air_bitcode(fn.bitcode_ptr, fn.bitcode_size, mod, err)) {
         res.failed = true;
         res.reason = "BITCODE_PARSE: " + normalize_reason(err);
         return res;
     }
-    if (!gm::air::parse_air_metadata(mod, err)) {
+    if (!nm::air::parse_air_metadata(mod, err)) {
         res.failed = true;
         res.reason = "METADATA_PARSE: " + normalize_reason(err);
         return res;
     }
 
-    const gm::air::AirEntryPointMeta *entry = nullptr;
+    const nm::air::AirEntryPointMeta *entry = nullptr;
     for (const auto &e : mod.entries) {
         if (e.func_name == fn.name) {
             entry = &e;
@@ -315,9 +315,9 @@ static FunctionRunResult run_single_function_inproc(
     if (!entry) {
         // Fallback: match the single entry of matching stage if renamed/mangled
         for (const auto &e : mod.entries) {
-            if ((fn.type == 2 && e.stage == gm::air::AirStage::Compute) ||
-                (fn.type == 0 && e.stage == gm::air::AirStage::Vertex) ||
-                (fn.type == 1 && e.stage == gm::air::AirStage::Fragment)) {
+            if ((fn.type == 2 && e.stage == nm::air::AirStage::Compute) ||
+                (fn.type == 0 && e.stage == nm::air::AirStage::Vertex) ||
+                (fn.type == 1 && e.stage == nm::air::AirStage::Fragment)) {
                 entry = &e;
                 break;
             }
@@ -329,16 +329,16 @@ static FunctionRunResult run_single_function_inproc(
         return res;
     }
 
-    gm::air::GmAirCompilerOptions comp_opts;
+    nm::air::NmAirCompilerOptions comp_opts = gm_mesa_make_amd_air_compiler_options(nullptr);
     comp_opts.nir_options = &nir_opts;
     comp_opts.max_shared_memory_bytes = 65536u;
     comp_opts.default_wave_size = 64u;
     comp_opts.simdgroup_wave_size = 32u;
 
-    gm::air::GmAirLoweringOptions lopts;
+    nm::air::NmAirLoweringOptions lopts;
     lopts.bindless = true;
     lopts.allow_fp16 = true;
-    if (pass_local_size_override && entry->stage == gm::air::AirStage::Compute && workgroup_size[0] > 0) {
+    if (pass_local_size_override && entry->stage == nm::air::AirStage::Compute && workgroup_size[0] > 0) {
         lopts.local_size_override[0] = workgroup_size[0];
         lopts.local_size_override[1] = workgroup_size[1] ? workgroup_size[1] : 1u;
         lopts.local_size_override[2] = workgroup_size[2] ? workgroup_size[2] : 1u;
@@ -347,27 +347,27 @@ static FunctionRunResult run_single_function_inproc(
     // so function-constant-parameterized framework kernels can still be exercised end-to-end.
     for (const auto &fc : mod.func_constants) {
         if (fc.required) {
-            gm::air::GmAirFuncConstBinding b;
+            nm::air::NmAirFuncConstBinding b;
             b.index = fc.index;
-            b.type = gm::air::gm_air_fc_make_type(gm::air::GM_AIR_FC_UINT32, 1u);
+            b.type = nm::air::nm_air_fc_make_type(nm::air::NM_AIR_FC_UINT32, 1u);
             b.size = 16;
             std::memset(b.data, 0, sizeof(b.data));
             lopts.func_constants[fc.index] = b;
         }
     }
 
-    std::vector<std::shared_ptr<gm::air::AirModule>> synth_mods;
+    std::vector<std::shared_ptr<nm::air::AirModule>> synth_mods;
     if (synth_bindings) {
         populate_synthetic_bindings(mod, *entry, lopts, synth_mods);
     }
 
-    gm::air::GmAirNirOutput lowered = gm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
-    if (lowered.status != gm::air::GM_AIR_OK || !lowered.nir) {
-        if (lowered.status == gm::air::GM_AIR_ERR_UNSUPPORTED_STAGE ||
-            lowered.status == gm::air::GM_AIR_ERR_UNSUPPORTED_OPCODE ||
-            lowered.status == gm::air::GM_AIR_ERR_UNSUPPORTED_INTRINSIC ||
-            lowered.status == gm::air::GM_AIR_ERR_MISSING_LINKED_FUNCTION ||
-            lowered.status == gm::air::GM_AIR_ERR_MISSING_REQUIRED_FC) {
+    nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
+    if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
+        if (lowered.status == nm::air::NM_AIR_ERR_UNSUPPORTED_STAGE ||
+            lowered.status == nm::air::NM_AIR_ERR_UNSUPPORTED_OPCODE ||
+            lowered.status == nm::air::NM_AIR_ERR_UNSUPPORTED_INTRINSIC ||
+            lowered.status == nm::air::NM_AIR_ERR_MISSING_LINKED_FUNCTION ||
+            lowered.status == nm::air::NM_AIR_ERR_MISSING_REQUIRED_FC) {
             res.unsupported = true;
             res.reason = std::string(status_label(lowered.status)) + ": " +
                          normalize_reason(lowered.error_detail);
@@ -380,7 +380,7 @@ static FunctionRunResult run_single_function_inproc(
     }
 
     nir_shader *nir = lowered.nir;
-    if (entry->stage == gm::air::AirStage::Compute) {
+    if (entry->stage == nm::air::AirStage::Compute) {
         if (workgroup_size[0] > 0 && nir->info.workgroup_size[0] == 0) {
             nir->info.workgroup_size[0] = workgroup_size[0];
             nir->info.workgroup_size[1] = workgroup_size[1] ? workgroup_size[1] : 1u;
@@ -395,8 +395,8 @@ static FunctionRunResult run_single_function_inproc(
     res.max_loop_depth = max_nir_loop_depth(nir);
     res.has_cfg_pc = has_cfg_pc_var(nir);
 
-    if (entry->stage == gm::air::AirStage::Vertex ||
-        entry->stage == gm::air::AirStage::Fragment) {
+    if (entry->stage == nm::air::AirStage::Vertex ||
+        entry->stage == nm::air::AirStage::Fragment) {
         res.compiled = true;
         ralloc_free(nir);
         return res;
@@ -439,7 +439,7 @@ static FunctionRunResult run_single_function_inproc(
 }
 
 static FunctionRunResult run_single_function_isolated(
-    const gm::air::MtlbFunctionEntry &fn,
+    const nm::air::MtlbFunctionEntry &fn,
     enum radeon_family family,
     const struct radeon_info &rad_info,
     const nir_shader_compiler_options &nir_opts,
@@ -576,9 +576,9 @@ static int run_msl_corpus_gate(const fs::path &msl_dir, bool isolate) {
                     ++failures;
                 continue;
             }
-            gm::air::MtlbArchive arch;
+            nm::air::MtlbArchive arch;
             std::string err;
-            if (!gm::air::parse_mtlb(bytes.data(), bytes.size(), true, arch, err)) {
+            if (!nm::air::parse_mtlb(bytes.data(), bytes.size(), true, arch, err)) {
                 std::printf("%-24s %-8s %-6s parse_mtlb: %s\n", c.fn, "?", "FAIL", err.c_str());
                 if (c.required_pass)
                     ++failures;
@@ -693,9 +693,9 @@ static int run_framework_sweep(const fs::path &fw_dir,
             std::fprintf(stderr, "READ_ERR: %s\n", path.string().c_str());
             continue;
         }
-        gm::air::MtlbArchive arch;
+        nm::air::MtlbArchive arch;
         std::string err;
-        if (!gm::air::parse_mtlb(bytes.data(), bytes.size(), true, arch, err)) {
+        if (!nm::air::parse_mtlb(bytes.data(), bytes.size(), true, arch, err)) {
             if (err.find("precompiled GPU archive only") != std::string::npos) {
                 ++files_precompiled_bin;
                 std::printf("SKIP_BIN_ARCHIVE %-58s (%s)\n",

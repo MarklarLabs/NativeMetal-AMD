@@ -1,0 +1,62 @@
+name: Bug Report
+description: Report an AMD RDNA / GFX12 NIR/ACO lowering, codegen, ABI, or meta-shader issue in NativeMetal-AMD.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for AMD backend issues under `amd/` (`aco_bridge`, `gfx_bridge`, `meta_compute`, `gm_nir_meta_gfx`, or `air/` integration).
+        Pure backend-neutral `air/` frontend issues belong in `InSnh-Gd/NativeMetal`.
+
+        Never paste decompiler pseudocode, unpublished Apple private headers, or proprietary shaders you do not have rights to share.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Compiler subsystem
+      options:
+        - ACO compute bridge (`amd/compiler/aco_bridge/`)
+        - Graphics / NGG / mesh / tessellation bridge (`amd/compiler/gfx_bridge/`)
+        - Compute meta shaders / WMMA / Conv2D (`amd/compiler/meta_compute/`)
+        - Graphics meta shaders (`gm_nir_meta_gfx`)
+        - Shared AIR frontend integration (`air/`)
+        - Mesa ABI lock / build / CI (`sources.mk`, `amd/tests/`, `.github/`)
+    validations:
+      required: true
+
+  - type: input
+    id: target_info
+    attributes:
+      label: Target GPU family, commit SHA, and Mesa build
+      description: Target AMD family (GFX1200 / GFX1201 / harvested SKU), `git rev-parse --short HEAD`, and Mesa Debug/Release commit.
+      placeholder: "e.g., GFX1200 (Navi 44), 62c7634, Mesa 27 Debug+Release"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal reproducer
+      description: Minimal `.ll` fixture, Metal shader snippet, or exact `make -C amd/tests ...` command line.
+      placeholder: "Command line and minimal shader / IR reproducer..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Actual vs expected behavior
+      description: Include `nir_validate_shader` / `ACO_DEBUG=validateir,validatera` errors, ASan/UBSan traces, or ISA disassembly diff.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission checklist
+      options:
+        - label: Verified whether the issue reproduces on both Debug and Release Mesa builds
+          required: true
+        - label: Scrubbed private host paths, usernames, and LAN IP addresses from all attached output
+          required: true

@@ -18,7 +18,7 @@
 
 #include "gm_mesa_aco_bridge.h"
 #include "gm_ngg_cull_state.h"
-#include "gm_vertex_format.h"
+#include "nm_vertex_format.h"
 
 #include <array>
 #include <cstdint>
@@ -100,7 +100,7 @@ struct GmVertexAttribute {
    uint32_t attribute_index = 0; /* Metal [[attribute(N)]] */
    uint32_t buffer_index = 0;    /* Metal [[buffer(B)]] */
    uint32_t offset = 0;          /* Byte offset within vertex stride */
-   GmVertexFormat format = GM_VTX_FMT_INVALID;
+   NmVertexFormat format = NM_VTX_FMT_INVALID;
 };
 
 struct GmVertexDescriptor {

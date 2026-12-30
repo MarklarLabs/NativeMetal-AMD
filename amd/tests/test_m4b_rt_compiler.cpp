@@ -9,9 +9,9 @@
 //   5. Fail-closed invalid stack/MLAS/table/ABI rejections
 //   6. GFX1200 & GFX1201 ISA verification + zero SPIR-V magic in serialized NIR blobs
 
-#include "gm_air_metadata.h"
-#include "gm_air_to_nir.h"
-#include "gm_bitcode_reader.h"
+#include "nm_air_metadata.h"
+#include "nm_air_to_nir.h"
+#include "nm_bitcode_reader.h"
 #include "gm_mesa_aco_bridge.h"
 #include "gm_mesa_gfx_bridge.h"
 #include "aco_nir_call_attribs.h"
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-using namespace gm::air;
+using namespace nm::air;
 
 namespace {
 
@@ -111,11 +111,11 @@ nir_def *emit_stage_table_rq_distance(nir_builder *b) {
         std::min<uint32_t>(255u, static_cast<uint32_t>(b->shader->info.ray_queries) + 1u));
     nir_deref_instr *rq = nir_build_deref_var(b, rq_var);
     nir_def *tbl = nir_vulkan_resource_index(b, 1, 32, nir_imm_int(b, 0),
-                                             .desc_set = 0, .binding = gm::air::kGmStageTableSlot,
+                                             .desc_set = 0, .binding = nm::air::kNmStageTableSlot,
                                              .desc_type = static_cast<nir_descriptor_type>(6));
     struct _nir_load_ubo_indices idx = {};
     idx.align_mul = 8u;
-    idx.range = gm::air::kGmStageTableTotalBytes;
+    idx.range = nm::air::kNmStageTableTotalBytes;
     nir_def *as_va = nir_pack_64_2x32(
         b, _nir_build_load_ubo(b, 2, 32, tbl, nir_imm_int(b, 0), idx));
     nir_rq_initialize(b, &rq->def, as_va, nir_imm_int(b, 0), nir_imm_int(b, 0xFF),
@@ -306,14 +306,14 @@ int main(int argc, char **argv) {
         check(gm_mesa_init_gfx12_target(fam, &rad_info, &nir_opts),
               (std::string("init target ") + fam_tag).c_str());
 
-        GmAirCompilerOptions copts;
+        NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
         copts.nir_options = &nir_opts;
 
         /* 1. Single-level Triangle Ray Query -> HW LDS stack (bvh8 + ds_bvh_stack_push8_pop1_rtn) */
         {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr,
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr,
                   (std::string(fam_tag) + ": lower rt_triangle_query").c_str(), nout.error_detail);
             check(nout.meta.uses_rt && nout.meta.ray_query_count == 1u && nout.meta.rt_uses_triangle &&
                       nout.nir->info.ray_queries == 1u,
@@ -345,11 +345,11 @@ int main(int argc, char **argv) {
          * must keep meta.rt_uses_multi_level==false && meta.rt_mlas_levels==1u (capability
          * permission must never force MLAS onto single-level shaders). */
         {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             lopts.rt_allow_multi_level = true;
             lopts.rt_max_instancing_levels = 4u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                       !nout.meta.rt_uses_multi_level && nout.meta.rt_mlas_levels == 1u,
                   (std::string(fam_tag) +
                    ": single-level RT with rt_allow_multi_level=true keeps rt_uses_multi_level=false, levels=1")
@@ -371,10 +371,10 @@ int main(int argc, char **argv) {
                 ralloc_free(nout.nir);
             }
             if (ep_iq_tri) {
-                GmAirLoweringOptions lopts_dyn = lopts;
+                NmAirLoweringOptions lopts_dyn = lopts;
                 lopts_dyn.dynamic_workgroup_size = true;
-                GmAirNirOutput nout_iq = lower_air_to_nir(copts, *mod, *ep_iq_tri, lopts_dyn);
-                check(nout_iq.status == GM_AIR_OK && nout_iq.nir != nullptr &&
+                NmAirNirOutput nout_iq = lower_air_to_nir(copts, *mod, *ep_iq_tri, lopts_dyn);
+                check(nout_iq.status == NM_AIR_OK && nout_iq.nir != nullptr &&
                           !nout_iq.meta.rt_uses_multi_level && nout_iq.meta.rt_mlas_levels == 1u,
                       (std::string(fam_tag) +
                        ": single-level intersection_query with rt_allow_multi_level=true keeps levels=1")
@@ -400,9 +400,9 @@ int main(int argc, char **argv) {
 
         /* 2. Procedural AABB / Bounding-Box Ray Query (HW LDS stack) */
         {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_bbox, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_bounding_box,
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_bbox, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_bounding_box,
                   (std::string(fam_tag) + ": lower rt_bbox_custom_query").c_str(), nout.error_detail);
             gm_aco_compute_compile_options aopts;
             aopts.family = fam;
@@ -416,9 +416,9 @@ int main(int argc, char **argv) {
 
         /* 3. Curve & Motion Ray Query (multi-RQ: 2 RQs -> 8 HW stack entries per lane) */
         {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_curve, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_curve, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                       nout.meta.rt_uses_curve && nout.meta.rt_uses_motion &&
                       nout.meta.ray_query_count == 2u,
                   (std::string(fam_tag) + ": lower rt_curve_motion_query").c_str(), nout.error_detail);
@@ -434,11 +434,11 @@ int main(int argc, char **argv) {
 
         /* 4. Multi-level MLAS Software Stack (explicit scratch stack: 256B odd-interleaved, ZERO HW stack) */
         {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             lopts.rt_allow_multi_level = true;
             lopts.rt_max_instancing_levels = 3u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_multi_level &&
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_multi_level &&
                       nout.meta.rt_mlas_levels == 3u,
                   (std::string(fam_tag) + ": lower rt_mlas_multi_level_query").c_str(), nout.error_detail);
 
@@ -467,9 +467,9 @@ int main(int argc, char **argv) {
 
         /* 4b. Real Apple AIR @air.intersect.multi_level_instancing (max_levels<3/4>) + depth guard + >4 fail-closed */
         if (ep_mlas3 && ep_mlas4 && ep_mlas5_bad) {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas3, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas3, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                       nout.meta.rt_uses_multi_level && nout.meta.rt_mlas_levels == 3u,
                   (std::string(fam_tag) + ": air.intersect.multi_level_instancing sets rt_uses_multi_level + levels=3").c_str(),
                   nout.error_detail);
@@ -491,7 +491,7 @@ int main(int argc, char **argv) {
                             auto *alu = nir_instr_as_alu(instr);
                             if (alu->op == nir_op_uge &&
                                 nir_src_is_const(alu->src[1].src) &&
-                                nir_src_as_uint(alu->src[1].src) == kGmNativeRtMaxMlasDepth) {
+                                nir_src_as_uint(alu->src[1].src) == kNmNativeRtMaxMlasDepth) {
                                 saw_depth_guard = true;
                             }
                         }
@@ -502,7 +502,7 @@ int main(int argc, char **argv) {
                 ralloc_free(nout.nir);
 
                 /* Full compile via gm_mesa_compile_compute_nir_gfx12 */
-                GmAirNirOutput nout2 = lower_air_to_nir(copts, *mod, *ep_mlas3, lopts);
+                NmAirNirOutput nout2 = lower_air_to_nir(copts, *mod, *ep_mlas3, lopts);
                 gm_aco_compute_compile_options aopts;
                 aopts.family = fam;
                 aopts.rt_opts.allow_multi_level = nout2.meta.rt_uses_multi_level;
@@ -518,8 +518,8 @@ int main(int argc, char **argv) {
 
             /* max_levels<4> must lower + compile cleanly via SW MLAS stack */
             {
-                GmAirNirOutput nout4 = lower_air_to_nir(copts, *mod, *ep_mlas4, lopts);
-                check(nout4.status == GM_AIR_OK && nout4.nir != nullptr &&
+                NmAirNirOutput nout4 = lower_air_to_nir(copts, *mod, *ep_mlas4, lopts);
+                check(nout4.status == NM_AIR_OK && nout4.nir != nullptr &&
                           nout4.meta.rt_uses_multi_level && nout4.meta.rt_mlas_levels == 4u,
                       (std::string(fam_tag) + ": air.intersect.multi_level_instancing max_levels<4> lowers cleanly").c_str(),
                       nout4.error_detail);
@@ -539,18 +539,18 @@ int main(int argc, char **argv) {
                 }
             }
 
-            GmAirNirOutput bad_out = lower_air_to_nir(copts, *mod, *ep_mlas5_bad, lopts);
-            check(bad_out.status == GM_AIR_ERR_BUDGET_EXCEEDED && !bad_out.nir,
+            NmAirNirOutput bad_out = lower_air_to_nir(copts, *mod, *ep_mlas5_bad, lopts);
+            check(bad_out.status == NM_AIR_ERR_BUDGET_EXCEEDED && !bad_out.nir,
                   (std::string(fam_tag) + ": fail-closed reject air.intersect.multi_level_instancing max_levels=5").c_str(),
                   bad_out.error_detail);
         }
 
         /* 4c. Real macOS 26 AIR intersection_query (instancing.triangle_data, untagged, multi_level_instancing<3/4>) */
         if (ep_iq_tri && ep_iq_notags && ep_iq_mlas3 && ep_iq_mlas4 && ep_iq_mlas5_bad) {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             {
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_tri, lopts);
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_tri, lopts);
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.uses_rt && nout.meta.ray_query_count == 1u &&
                           nout.meta.rt_uses_triangle && nout.meta.rt_uses_bounding_box,
                       (std::string(fam_tag) + ": lower intersection_query<instancing, triangle_data>").c_str(),
@@ -567,8 +567,8 @@ int main(int argc, char **argv) {
                 }
             }
             {
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_notags, lopts);
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_notags, lopts);
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.uses_rt && nout.meta.ray_query_count == 1u,
                       (std::string(fam_tag) + ": lower untagged intersection_query<> (16-arg reset)").c_str(),
                       nout.error_detail);
@@ -584,8 +584,8 @@ int main(int argc, char **argv) {
                 }
             }
             {
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_mlas3, lopts);
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_mlas3, lopts);
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.rt_uses_multi_level && nout.meta.rt_mlas_levels == 3u,
                       (std::string(fam_tag) + ": lower intersection_query<multi_level_instancing, max_levels<3>>").c_str(),
                       nout.error_detail);
@@ -604,8 +604,8 @@ int main(int argc, char **argv) {
                 }
             }
             {
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_mlas4, lopts);
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_iq_mlas4, lopts);
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.rt_uses_multi_level && nout.meta.rt_mlas_levels == 4u,
                       (std::string(fam_tag) + ": lower intersection_query<multi_level_instancing, max_levels<4>>").c_str(),
                       nout.error_detail);
@@ -625,8 +625,8 @@ int main(int argc, char **argv) {
                 }
             }
             {
-                GmAirNirOutput bad_out = lower_air_to_nir(copts, *mod, *ep_iq_mlas5_bad, lopts);
-                check(bad_out.status == GM_AIR_ERR_BUDGET_EXCEEDED && !bad_out.nir,
+                NmAirNirOutput bad_out = lower_air_to_nir(copts, *mod, *ep_iq_mlas5_bad, lopts);
+                check(bad_out.status == NM_AIR_ERR_BUDGET_EXCEEDED && !bad_out.nir,
                       (std::string(fam_tag) + ": fail-closed reject intersection_query max_levels=5").c_str(),
                       bad_out.error_detail);
             }
@@ -634,15 +634,15 @@ int main(int argc, char **argv) {
 
         /* 5a. Dual-Strategy IFT: Small table (2 <= GM_NATIVE_RT_IFT_INLINE_MAX) -> inline switch, zero s_swappc_b64 */
         {
-            GmAirLoweringOptions lopts;
-            GmAirLinkedFunctionTarget t0, t1;
+            NmAirLoweringOptions lopts;
+            NmAirLinkedFunctionTarget t0, t1;
             t0.module = mod;
             t0.entry_name = "ift_hit_a";
             t1.module = mod;
             t1.entry_name = "ift_hit_b";
             lopts.intersection_function_tables[1u] = {t0, t1};
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                       nout.meta.rt_uses_ift && !nout.meta.rt_uses_indirect_ift,
                   (std::string(fam_tag) + ": small IFT inline switch lowering").c_str(),
                   nout.error_detail);
@@ -657,10 +657,10 @@ int main(int argc, char **argv) {
 
         /* 5b. Dual-Strategy IFT: Large table (16 > GM_NATIVE_RT_IFT_INLINE_MAX) -> ACO native indirect call */
         {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             lopts.ift_slot_counts[1u] = 16u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                       nout.meta.rt_uses_ift && nout.meta.rt_uses_indirect_ift,
                   (std::string(fam_tag) + ": large IFT ACO indirect call lowering").c_str(),
                   nout.error_detail);
@@ -675,15 +675,15 @@ int main(int argc, char **argv) {
 
         /* 6a. Dual-Strategy VFT: Small table (2 <= 4) -> inline switch, zero s_swappc_b64 */
         {
-            GmAirLoweringOptions lopts;
-            GmAirLinkedFunctionTarget t0, t1;
+            NmAirLoweringOptions lopts;
+            NmAirLinkedFunctionTarget t0, t1;
             t0.module = mod;
             t0.entry_name = "vft_shade_a";
             t1.module = mod;
             t1.entry_name = "vft_shade_b";
             lopts.visible_function_tables[0u] = {t0, t1};
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr && !nout.meta.rt_uses_indirect_vft,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr && !nout.meta.rt_uses_indirect_vft,
                   (std::string(fam_tag) + ": small VFT inline switch lowering").c_str(),
                   nout.error_detail);
             gm_aco_compute_compile_options aopts;
@@ -697,10 +697,10 @@ int main(int argc, char **argv) {
 
         /* 6b. Dual-Strategy VFT: Large table (32 > 4) -> ACO native indirect call (s_swappc_b64) */
         {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             lopts.vft_slot_counts[0u] = 32u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_indirect_vft,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr && nout.meta.rt_uses_indirect_vft,
                   (std::string(fam_tag) + ": large VFT ACO indirect call lowering").c_str(),
                   nout.error_detail);
             gm_aco_compute_compile_options aopts;
@@ -716,7 +716,7 @@ int main(int argc, char **argv) {
         {
             check(ep_vft_const0 != nullptr && ep_vft_frag != nullptr && ep_vft_bad_slot != nullptr,
                   (std::string(fam_tag) + ": VFT remap fixture entries present").c_str());
-            GmAirLinkedFunctionTarget t0, t1;
+            NmAirLinkedFunctionTarget t0, t1;
             t0.module = mod;
             t0.entry_name = "vft_shade_a";
             t1.module = mod;
@@ -724,13 +724,13 @@ int main(int argc, char **argv) {
 
             /* 6c-i. Compute 2-target with remap BO */
             {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.visible_function_tables[0u] = {t0, t1};
                 lopts.rt_vft_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft, lopts);
                 const uint32_t n_ifs = nout.nir ? count_nir_ifs_in_list(&nir_shader_get_entrypoint(nout.nir)->body) : 0u;
                 const uint32_t n_gloads = nout.nir ? count_global_loads(nout.nir) : 0u;
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           !nout.meta.rt_uses_indirect_vft && nout.meta.uses_stage_table &&
                           n_ifs >= 4u && n_gloads >= 2u,
                       (std::string(fam_tag) + ": VFT remap compute 2-target NIR (stage_table, 4+ ifs, 2+ global loads)").c_str(),
@@ -750,13 +750,13 @@ int main(int argc, char **argv) {
 
             /* 6c-ii. Compute 1-target const slot 0 must NOT constant-fold */
             {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.visible_function_tables[0u] = {t0};
                 lopts.rt_vft_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_const0, lopts);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_const0, lopts);
                 const uint32_t n_ifs = nout.nir ? count_nir_ifs_in_list(&nir_shader_get_entrypoint(nout.nir)->body) : 0u;
                 const uint32_t n_gloads = nout.nir ? count_global_loads(nout.nir) : 0u;
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.uses_stage_table && n_ifs >= 3u && n_gloads >= 2u,
                       (std::string(fam_tag) + ": VFT remap 1-target const0 not folded").c_str(),
                       "ifs=" + std::to_string(n_ifs) + " gloads=" + std::to_string(n_gloads) +
@@ -766,13 +766,13 @@ int main(int argc, char **argv) {
 
             /* 6c-iii. Fragment 2-target with remap BO */
             if (ep_vft_frag) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.visible_function_tables[0u] = {t0, t1};
                 lopts.rt_vft_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_frag, lopts);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_frag, lopts);
                 const uint32_t n_ifs = nout.nir ? count_nir_ifs_in_list(&nir_shader_get_entrypoint(nout.nir)->body) : 0u;
                 const uint32_t n_gloads = nout.nir ? count_global_loads(nout.nir) : 0u;
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           nout.meta.uses_stage_table && !nout.meta.rt_uses_indirect_vft &&
                           n_ifs >= 4u && n_gloads >= 2u,
                       (std::string(fam_tag) + ": VFT remap fragment 2-target NIR").c_str(),
@@ -781,13 +781,13 @@ int main(int argc, char **argv) {
                 if (nout.nir) ralloc_free(nout.nir);
             }
 
-            /* 6c-iv. Fail-closed: location_index >= kGmStageTableSlot (31) rejected */
+            /* 6c-iv. Fail-closed: location_index >= kNmStageTableSlot (31) rejected */
             if (ep_vft_bad_slot) {
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.visible_function_tables[31u] = {t0};
                 lopts.rt_vft_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_bad_slot, lopts);
-                check(nout.status == GM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_vft_bad_slot, lopts);
+                check(nout.status == NM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
                       (std::string(fam_tag) + ": VFT remap rejects location_index >= 31").c_str(),
                       nout.error_detail);
             }
@@ -798,10 +798,10 @@ int main(int argc, char **argv) {
             check(ep_shadow_vs != nullptr && ep_shadow_fs != nullptr,
                   (std::string(fam_tag) + ": shadow_vs/shadow_fs fixture entries present").c_str());
             if (ep_shadow_vs && ep_shadow_fs) {
-                GmAirLoweringOptions lopts;
-                GmAirNirOutput vs_out = lower_air_to_nir(copts, *mod, *ep_shadow_vs, lopts);
-                GmAirNirOutput fs_out = lower_air_to_nir(copts, *mod, *ep_shadow_fs, lopts);
-                check(vs_out.status == GM_AIR_OK && vs_out.nir && fs_out.status == GM_AIR_OK && fs_out.nir,
+                NmAirLoweringOptions lopts;
+                NmAirNirOutput vs_out = lower_air_to_nir(copts, *mod, *ep_shadow_vs, lopts);
+                NmAirNirOutput fs_out = lower_air_to_nir(copts, *mod, *ep_shadow_fs, lopts);
+                check(vs_out.status == NM_AIR_OK && vs_out.nir && fs_out.status == NM_AIR_OK && fs_out.nir,
                       (std::string(fam_tag) + ": lower shadow_vs/shadow_fs AIR->NIR").c_str(),
                       vs_out.error_detail + " " + fs_out.error_detail);
                 if (vs_out.nir && fs_out.nir) {
@@ -825,8 +825,8 @@ int main(int argc, char **argv) {
                 }
 
                 /* Fail-closed: explicit HW_LDS stack requested on Fragment stage must be rejected */
-                GmAirNirOutput vs_bad = lower_air_to_nir(copts, *mod, *ep_shadow_vs, lopts);
-                GmAirNirOutput fs_bad = lower_air_to_nir(copts, *mod, *ep_shadow_fs, lopts);
+                NmAirNirOutput vs_bad = lower_air_to_nir(copts, *mod, *ep_shadow_vs, lopts);
+                NmAirNirOutput fs_bad = lower_air_to_nir(copts, *mod, *ep_shadow_fs, lopts);
                 if (vs_bad.nir && fs_bad.nir) {
                     GmGfxCompileOptions gopts;
                     gopts.family = fam;
@@ -955,16 +955,16 @@ int main(int argc, char **argv) {
             check(ep_ift_remap != nullptr && ep_ift_remap_bad != nullptr,
                   (std::string(fam_tag) + ": ift_remap fixture entries present").c_str());
             if (ep_ift_remap) {
-                GmAirLinkedFunctionTarget ts, ta;
+                NmAirLinkedFunctionTarget ts, ta;
                 ts.module = mod;
                 ts.entry_name = "ift_aabb_sphere";
                 ta.module = mod;
                 ta.entry_name = "ift_tri_anyhit";
 
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.intersection_function_tables[1u] = {ts, ta};
                 lopts.rt_ift_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap, lopts);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap, lopts);
 
                 bool saw_sbt_idx = false;
                 bool saw_cand_type = false;
@@ -997,9 +997,9 @@ int main(int argc, char **argv) {
                                 } else if (instr->type == nir_instr_type_load_const) {
                                     auto *lc = nir_instr_as_load_const(instr);
                                     if (lc->def.bit_size == 32 && lc->def.num_components == 1) {
-                                        if (lc->value[0].u32 == kGmNativeIftOpaqueTriSlot)
+                                        if (lc->value[0].u32 == kNmNativeIftOpaqueTriSlot)
                                             saw_opaque_sentinel = true;
-                                        if (lc->value[0].u32 == kGmNativeVftEmptySlot)
+                                        if (lc->value[0].u32 == kNmNativeVftEmptySlot)
                                             saw_empty_sentinel = true;
                                     }
                                 }
@@ -1008,7 +1008,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 const uint32_t n_gloads = nout.nir ? count_global_loads(nout.nir) : 0u;
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           !nout.meta.rt_uses_indirect_ift && nout.meta.rt_uses_ift &&
                           nout.meta.uses_stage_table && n_gloads >= 2u &&
                           saw_sbt_idx && saw_cand_type && saw_gen_isec && saw_conf_isec &&
@@ -1032,9 +1032,9 @@ int main(int argc, char **argv) {
 
                 /* 6e-ii. Empty/unbound IFT remap (0-slot) still compiles and handles AABB miss / tri confirm */
                 {
-                    GmAirLoweringOptions eopts;
+                    NmAirLoweringOptions eopts;
                     eopts.rt_ift_use_remap_table = true;
-                    GmAirNirOutput enout = lower_air_to_nir(copts, *mod, *ep_ift_remap, eopts);
+                    NmAirNirOutput enout = lower_air_to_nir(copts, *mod, *ep_ift_remap, eopts);
                     bool e_gen = false, e_conf = false, e_sbt = false;
                     if (enout.nir) {
                         nir_foreach_function_impl (impl, enout.nir) {
@@ -1052,7 +1052,7 @@ int main(int argc, char **argv) {
                             }
                         }
                     }
-                    check(enout.status == GM_AIR_OK && enout.nir != nullptr &&
+                    check(enout.status == NM_AIR_OK && enout.nir != nullptr &&
                               !e_gen && e_conf && e_sbt,
                           (std::string(fam_tag) + ": IFT remap 0-slot empty table confirms tri and skips AABB generate").c_str(),
                           "gen=" + std::to_string(e_gen) + " conf=" + std::to_string(e_conf) +
@@ -1071,13 +1071,13 @@ int main(int argc, char **argv) {
                         "ift_aabb_v2i32",
                     };
                     for (const char *bfn : valid_bbox_fns) {
-                        GmAirLinkedFunctionTarget tb;
+                        NmAirLinkedFunctionTarget tb;
                         tb.module = mod;
                         tb.entry_name = bfn;
-                        GmAirLoweringOptions bopts;
+                        NmAirLoweringOptions bopts;
                         bopts.intersection_function_tables[1u] = {tb};
                         bopts.rt_ift_use_remap_table = true;
-                        GmAirNirOutput bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bopts);
+                        NmAirNirOutput bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bopts);
                         bool saw_tri_eq_1 = false;
                         bool gen_uses_non_tmin = false;
                         if (bnout.nir) {
@@ -1121,7 +1121,7 @@ int main(int argc, char **argv) {
                                 }
                             }
                         }
-                        check(bnout.status == GM_AIR_OK && bnout.nir != nullptr &&
+                        check(bnout.status == NM_AIR_OK && bnout.nir != nullptr &&
                                   saw_tri_eq_1 && gen_uses_non_tmin,
                               (std::string(fam_tag) + ": air.intersect IFT bbox decode (" + bfn +
                                ", cand_type==1, real hit_t)")
@@ -1142,24 +1142,24 @@ int main(int argc, char **argv) {
                     }
 
                     /* Fail-closed: unrecognized scalar f32 bbox return must NOT fall back to RQ_TMIN */
-                    GmAirLinkedFunctionTarget tbad;
+                    NmAirLinkedFunctionTarget tbad;
                     tbad.module = mod;
                     tbad.entry_name = "ift_aabb_bad_f32";
-                    GmAirLoweringOptions bad_bopts;
+                    NmAirLoweringOptions bad_bopts;
                     bad_bopts.intersection_function_tables[1u] = {tbad};
                     bad_bopts.rt_ift_use_remap_table = true;
-                    GmAirNirOutput bad_bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bad_bopts);
-                    check(bad_bnout.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && !bad_bnout.nir,
+                    NmAirNirOutput bad_bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bad_bopts);
+                    check(bad_bnout.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && !bad_bnout.nir,
                           (std::string(fam_tag) + ": fail-closed reject unknown scalar f32 bbox IFT return").c_str(),
                           bad_bnout.error_detail);
                 }
 
                 /* 6e-iv. Real macOS 26 @air.intersect.instancing.curve_data (null IFT & real IFT) with RT04 sidecar */
                 if (ep_air_curve_null && ep_air_curve_ift) {
-                    GmAirLoweringOptions copts_null;
+                    NmAirLoweringOptions copts_null;
                     copts_null.rt_enable_sidecar_curves_motion = true;
                     copts_null.rt_sidecar_slot = 5u;
-                    GmAirNirOutput cnout = lower_air_to_nir(copts, *mod, *ep_air_curve_null, copts_null);
+                    NmAirNirOutput cnout = lower_air_to_nir(copts, *mod, *ep_air_curve_null, copts_null);
                     bool saw_rtcv = false, saw_type3 = false;
                     if (cnout.nir) {
                         nir_foreach_function_impl (impl, cnout.nir) {
@@ -1168,14 +1168,14 @@ int main(int argc, char **argv) {
                                     if (instr->type != nir_instr_type_load_const) continue;
                                     auto *lc = nir_instr_as_load_const(instr);
                                     if (lc->def.num_components == 1 && lc->def.bit_size == 32) {
-                                        if (lc->value[0].u32 == kGmNativeRtCurveMetaMagic) saw_rtcv = true;
+                                        if (lc->value[0].u32 == kNmNativeRtCurveMetaMagic) saw_rtcv = true;
                                         if (lc->value[0].u32 == 3u) saw_type3 = true;
                                     }
                                 }
                             }
                         }
                     }
-                    check(cnout.status == GM_AIR_OK && cnout.nir != nullptr && saw_rtcv && saw_type3,
+                    check(cnout.status == NM_AIR_OK && cnout.nir != nullptr && saw_rtcv && saw_type3,
                           (std::string(fam_tag) + ": air.intersect.instancing.curve_data (null IFT) sidecar + type=3")
                               .c_str(),
                           cnout.error_detail);
@@ -1190,16 +1190,16 @@ int main(int argc, char **argv) {
                         ralloc_free(cnout.nir);
                     }
 
-                    GmAirLinkedFunctionTarget tc;
+                    NmAirLinkedFunctionTarget tc;
                     tc.module = mod;
                     tc.entry_name = "ift_curve_filter";
-                    GmAirLoweringOptions copts_ift;
+                    NmAirLoweringOptions copts_ift;
                     copts_ift.intersection_function_tables[1u] = {tc};
                     copts_ift.rt_ift_use_remap_table = true;
                     copts_ift.rt_enable_sidecar_curves_motion = true;
                     copts_ift.rt_sidecar_slot = 5u;
-                    GmAirNirOutput cinout = lower_air_to_nir(copts, *mod, *ep_air_curve_ift, copts_ift);
-                    check(cinout.status == GM_AIR_OK && cinout.nir != nullptr &&
+                    NmAirNirOutput cinout = lower_air_to_nir(copts, *mod, *ep_air_curve_ift, copts_ift);
+                    check(cinout.status == NM_AIR_OK && cinout.nir != nullptr &&
                               cinout.meta.rt_uses_curve && cinout.meta.rt_uses_ift,
                           (std::string(fam_tag) + ": air.intersect.instancing.curve_data (real IFT) sidecar lower")
                               .c_str(),
@@ -1218,14 +1218,14 @@ int main(int argc, char **argv) {
                     /* 6e-iv: Real macOS 26.7 metalfe metadata-less IFT signature fallback + Apple Clang 21
                      * direct string tags + 3-field Cycles bbox return + fail-closed non-canonical shape. */
                     {
-                        GmAirLinkedFunctionTarget tb;
+                        NmAirLinkedFunctionTarget tb;
                         tb.module = mod;
                         tb.entry_name = "ift_nometa_aabb_sphere";
-                        GmAirLoweringOptions bopts;
+                        NmAirLoweringOptions bopts;
                         bopts.intersection_function_tables[1u] = {tb};
                         bopts.rt_ift_use_remap_table = true;
-                        GmAirNirOutput bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bopts);
-                        check(bnout.status == GM_AIR_OK && bnout.nir != nullptr && bnout.meta.rt_uses_ift,
+                        NmAirNirOutput bnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, bopts);
+                        check(bnout.status == NM_AIR_OK && bnout.nir != nullptr && bnout.meta.rt_uses_ift,
                               (std::string(fam_tag) + ": metadata-less aabb_sphere signature fallback lowers cleanly")
                                   .c_str(),
                               bnout.error_detail);
@@ -1240,45 +1240,45 @@ int main(int argc, char **argv) {
                             ralloc_free(bnout.nir);
                         }
 
-                        GmAirLinkedFunctionTarget tc2;
+                        NmAirLinkedFunctionTarget tc2;
                         tc2.module = mod;
                         tc2.entry_name = "ift_nometa_curve_filter";
-                        GmAirLoweringOptions c2opts;
+                        NmAirLoweringOptions c2opts;
                         c2opts.intersection_function_tables[1u] = {tc2};
                         c2opts.rt_ift_use_remap_table = true;
                         c2opts.rt_enable_sidecar_curves_motion = true;
                         c2opts.rt_sidecar_slot = 5u;
-                        GmAirNirOutput c2nout = lower_air_to_nir(copts, *mod, *ep_air_curve_ift, c2opts);
-                        check(c2nout.status == GM_AIR_OK && c2nout.nir != nullptr &&
+                        NmAirNirOutput c2nout = lower_air_to_nir(copts, *mod, *ep_air_curve_ift, c2opts);
+                        check(c2nout.status == NM_AIR_OK && c2nout.nir != nullptr &&
                                   c2nout.meta.rt_uses_curve && c2nout.meta.rt_uses_ift,
                               (std::string(fam_tag) + ": metadata-less curve_accept signature fallback lowers cleanly")
                                   .c_str(),
                               c2nout.error_detail);
                         if (c2nout.nir) ralloc_free(c2nout.nir);
 
-                        GmAirLinkedFunctionTarget td;
+                        NmAirLinkedFunctionTarget td;
                         td.module = mod;
                         td.entry_name = "ift_clang21_direct_bbox";
-                        GmAirLoweringOptions dopts;
+                        NmAirLoweringOptions dopts;
                         dopts.intersection_function_tables[1u] = {td};
                         dopts.rt_ift_use_remap_table = true;
-                        GmAirNirOutput dnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, dopts);
+                        NmAirNirOutput dnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, dopts);
                         const AirEntryPointMeta *ep_direct = find_entry(*mod, "ift_clang21_direct_bbox");
                         check(ep_direct != nullptr && ep_direct->rt_uses_bounding_box &&
-                                  dnout.status == GM_AIR_OK && dnout.nir != nullptr,
+                                  dnout.status == NM_AIR_OK && dnout.nir != nullptr,
                               (std::string(fam_tag) + ": Apple Clang 21 direct string tags + 3-field bbox lowers cleanly")
                                   .c_str(),
                               dnout.error_detail);
                         if (dnout.nir) ralloc_free(dnout.nir);
 
-                        GmAirLinkedFunctionTarget tbad;
+                        NmAirLinkedFunctionTarget tbad;
                         tbad.module = mod;
                         tbad.entry_name = "ift_nometa_bad";
-                        GmAirLoweringOptions badopts;
+                        NmAirLoweringOptions badopts;
                         badopts.intersection_function_tables[1u] = {tbad};
                         badopts.rt_ift_use_remap_table = true;
-                        GmAirNirOutput badnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, badopts);
-                        check(badnout.status == GM_AIR_ERR_MISSING_LINKED_FUNCTION && !badnout.nir,
+                        NmAirNirOutput badnout = lower_air_to_nir(copts, *mod, *ep_air_ift_aabb, badopts);
+                        check(badnout.status == NM_AIR_ERR_MISSING_LINKED_FUNCTION && !badnout.nir,
                               (std::string(fam_tag) + ": fail-closed reject non-canonical metadata-less IFT target")
                                   .c_str(),
                               badnout.error_detail);
@@ -1290,11 +1290,11 @@ int main(int argc, char **argv) {
                  * MUST NEVER select HW_LDS or SW_LDS (would collapse raw_wg->32 and stomp LDS across waves);
                  * must use per-lane scratch stack and reject explicit GM_GFX12_RT_STACK_HW_LDS. */
                 if (ep_var_wg_curve) {
-                    GmAirLoweringOptions vopts;
+                    NmAirLoweringOptions vopts;
                     vopts.rt_enable_sidecar_curves_motion = true;
                     vopts.rt_sidecar_slot = 5u;
-                    GmAirNirOutput vnout = lower_air_to_nir(copts, *mod, *ep_var_wg_curve, vopts);
-                    check(vnout.status == GM_AIR_OK && vnout.nir != nullptr &&
+                    NmAirNirOutput vnout = lower_air_to_nir(copts, *mod, *ep_var_wg_curve, vopts);
+                    check(vnout.status == NM_AIR_OK && vnout.nir != nullptr &&
                               vnout.nir->info.workgroup_size_variable,
                           (std::string(fam_tag) + ": variable-WG curve shader preserves workgroup_size_variable=true")
                               .c_str(),
@@ -1317,7 +1317,20 @@ int main(int argc, char **argv) {
                                   !has_insn(r.disasm, "ds_bvh_stack"),
                               (std::string(fam_tag) + ": variable-WG curve shader compiles to power-of-2 64-entry scratch stack (offset:0, no umod76, no ds_bvh_stack)")
                                   .c_str(),
-                              r.error);
+                              r.error + " ok=" + std::to_string(r.ok) +
+                                  " sw=" + std::to_string(r.rt.used_scratch_stack) +
+                                  " hw=" + std::to_string(r.rt.used_hw_lds_stack) +
+                                  " lds=" + std::to_string(r.rt.stack_lds_bytes) +
+                                  " ent=" + std::to_string(r.rt.stack_entries) +
+                                  " sb=" + std::to_string(r.rt.scratch_stack_bytes_per_lane) +
+                                  " bvh=" + std::to_string(has_insn(r.disasm, "image_bvh8_intersect_ray")) +
+                                  " sld=" + std::to_string(has_insn(r.disasm, "scratch_load_dword")) +
+                                  " sst=" + std::to_string(has_insn(r.disasm, "scratch_store_dword")) +
+                                  " and63=" + std::to_string(has_insn(r.disasm, "v_and_b32 63")) +
+                                  " max=" + std::to_string(has_insn(r.disasm, "v_max_i32")) +
+                                  " neg4=" + std::to_string(has_insn(r.disasm, "offset:-4")) +
+                                  " magic=" + std::to_string(has_insn(r.disasm, "0x1af286bd")) +
+                                  " dsbvh=" + std::to_string(has_insn(r.disasm, "ds_bvh_stack")));
                         ralloc_free(vnout.nir);
                     }
 
@@ -1325,9 +1338,9 @@ int main(int argc, char **argv) {
                      * verifies ACO_DEBUG=validateir,validatera passes with killed tied image_bvh8_intersect_ray
                      * inputs (guards against ACO resolve_vector_operands copy_kill RA corruption). */
                     if (const AirEntryPointMeta *ep_tri_dyn = find_entry(*mod, "rt_triangle_query")) {
-                        GmAirLoweringOptions dopts;
+                        NmAirLoweringOptions dopts;
                         dopts.dynamic_workgroup_size = true;
-                        GmAirNirOutput dnout = lower_air_to_nir(copts, *mod, *ep_tri_dyn, dopts);
+                        NmAirNirOutput dnout = lower_air_to_nir(copts, *mod, *ep_tri_dyn, dopts);
                         if (dnout.nir) {
                             gm_aco_compute_compile_options aopts;
                             aopts.family = fam;
@@ -1343,9 +1356,9 @@ int main(int argc, char **argv) {
                         }
                     }
                     if (const AirEntryPointMeta *ep_mlas_dyn = find_entry(*mod, "rt_air_intersect_mlas4")) {
-                        GmAirLoweringOptions mopts;
+                        NmAirLoweringOptions mopts;
                         mopts.dynamic_workgroup_size = true;
-                        GmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mlas_dyn, mopts);
+                        NmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mlas_dyn, mopts);
                         if (mnout.nir) {
                             gm_aco_compute_compile_options aopts;
                             aopts.family = fam;
@@ -1363,7 +1376,7 @@ int main(int argc, char **argv) {
                         }
                     }
 
-                    GmAirNirOutput vnout_bad = lower_air_to_nir(copts, *mod, *ep_var_wg_curve, vopts);
+                    NmAirNirOutput vnout_bad = lower_air_to_nir(copts, *mod, *ep_var_wg_curve, vopts);
                     if (vnout_bad.nir) {
                         gm_gfx12_rt_lower_options bad_ropts;
                         bad_ropts.stack_mode = GM_GFX12_RT_STACK_HW_LDS;
@@ -1377,14 +1390,14 @@ int main(int argc, char **argv) {
                 }
             }
             if (ep_ift_remap_bad) {
-                GmAirLinkedFunctionTarget ts;
+                NmAirLinkedFunctionTarget ts;
                 ts.module = mod;
                 ts.entry_name = "ift_aabb_sphere";
-                GmAirLoweringOptions lopts;
+                NmAirLoweringOptions lopts;
                 lopts.intersection_function_tables[31u] = {ts};
                 lopts.rt_ift_use_remap_table = true;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap_bad, lopts);
-                check(nout.status == GM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap_bad, lopts);
+                check(nout.status == NM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
                       (std::string(fam_tag) + ": IFT remap rejects location_index >= 31").c_str(),
                       nout.error_detail);
             }
@@ -1395,15 +1408,15 @@ int main(int argc, char **argv) {
             check(ep_curve_sc != nullptr && ep_motion_sc != nullptr,
                   (std::string(fam_tag) + ": RT04 sidecar fixture entries present").c_str());
             if (ep_curve_sc) {
-                GmAirLinkedFunctionTarget tc;
+                NmAirLinkedFunctionTarget tc;
                 tc.module = mod;
                 tc.entry_name = "ift_curve_filter";
-                GmAirLoweringOptions copts_rt;
+                NmAirLoweringOptions copts_rt;
                 copts_rt.intersection_function_tables[1u] = {tc};
                 copts_rt.rt_ift_use_remap_table = true;
                 copts_rt.rt_enable_sidecar_curves_motion = true;
                 copts_rt.rt_sidecar_slot = 5u;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_curve_sc, copts_rt);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_curve_sc, copts_rt);
 
                 bool saw_rtcv_magic = false;
                 bool saw_rtdt_magic = false;
@@ -1435,16 +1448,16 @@ int main(int argc, char **argv) {
                                     auto *lc = nir_instr_as_load_const(instr);
                                     if (lc->def.num_components == 1) {
                                         if (lc->def.bit_size == 32 &&
-                                            lc->value[0].u32 == kGmNativeRtCurveMetaMagic)
+                                            lc->value[0].u32 == kNmNativeRtCurveMetaMagic)
                                             saw_rtcv_magic = true;
                                         if (lc->def.bit_size == 32 &&
-                                            lc->value[0].u32 == kGmNativeRtSidecarDirMagic)
+                                            lc->value[0].u32 == kNmNativeRtSidecarDirMagic)
                                             saw_rtdt_magic = true;
                                         if (lc->def.bit_size == 32 &&
-                                            lc->value[0].u32 == kGmNativeRtTlasSidecarMagic)
+                                            lc->value[0].u32 == kNmNativeRtTlasSidecarMagic)
                                             saw_rtts_magic = true;
-                                        if ((lc->def.bit_size == 32 && lc->value[0].u32 == kGmNativeRtCurveSegGpuBytes) ||
-                                            (lc->def.bit_size == 64 && lc->value[0].u64 == kGmNativeRtCurveSegGpuBytes))
+                                        if ((lc->def.bit_size == 32 && lc->value[0].u32 == kNmNativeRtCurveSegGpuBytes) ||
+                                            (lc->def.bit_size == 64 && lc->value[0].u64 == kNmNativeRtCurveSegGpuBytes))
                                             saw_seg_stride_80 = true;
                                     }
                                 } else if (instr->type == nir_instr_type_alu) {
@@ -1458,7 +1471,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 const uint32_t gloads = nout.nir ? count_global_loads(nout.nir) : 0u;
-                check(nout.status == GM_AIR_OK && nout.nir != nullptr &&
+                check(nout.status == NM_AIR_OK && nout.nir != nullptr &&
                           saw_rtcv_magic && saw_rtdt_magic && saw_rtts_magic &&
                           saw_geom_idx && saw_inst_id && saw_null_va_guard &&
                           saw_seg_stride_80 && saw_gen && saw_curve_cmp &&
@@ -1481,10 +1494,10 @@ int main(int argc, char **argv) {
                 }
             }
             if (ep_motion_sc) {
-                GmAirLoweringOptions mopts_rt;
+                NmAirLoweringOptions mopts_rt;
                 mopts_rt.rt_enable_sidecar_curves_motion = true;
                 mopts_rt.rt_sidecar_slot = 6u;
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_motion_sc, mopts_rt);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_motion_sc, mopts_rt);
 
                 bool saw_rtmg_magic = false;
                 bool saw_rtdt_magic = false;
@@ -1548,22 +1561,22 @@ int main(int argc, char **argv) {
                                 } else if (instr->type == nir_instr_type_load_const) {
                                     auto *lc = nir_instr_as_load_const(instr);
                                     if (lc->def.bit_size == 32 && lc->def.num_components == 1) {
-                                        if (lc->value[0].u32 == kGmNativeRtMotionGeomMagic)
+                                        if (lc->value[0].u32 == kNmNativeRtMotionGeomMagic)
                                             saw_rtmg_magic = true;
-                                        if (lc->value[0].u32 == kGmNativeRtSidecarDirMagic)
+                                        if (lc->value[0].u32 == kNmNativeRtSidecarDirMagic)
                                             saw_rtdt_magic = true;
-                                        if (lc->value[0].u32 == kGmNativeRtTlasSidecarMagic)
+                                        if (lc->value[0].u32 == kNmNativeRtTlasSidecarMagic)
                                             saw_rtts_magic = true;
-                                        if (lc->value[0].u32 == kGmNativeRtMotionTriStrideBytes)
+                                        if (lc->value[0].u32 == kNmNativeRtMotionTriStrideBytes)
                                             saw_tri_stride_36 = true;
-                                        if (lc->value[0].u32 == kGmNativeRtMotionAabbStrideBytes)
+                                        if (lc->value[0].u32 == kNmNativeRtMotionAabbStrideBytes)
                                             saw_aabb_stride_24 = true;
                                     }
                                 }
                             }
                         }
                     }
-                    check(nout.status == GM_AIR_OK && saw_rtmg_magic && saw_rtdt_magic &&
+                    check(nout.status == NM_AIR_OK && saw_rtmg_magic && saw_rtdt_magic &&
                               saw_rtts_magic && saw_geom_idx && saw_inst_id && saw_null_va_guard &&
                               saw_tri_stride_36 && saw_aabb_stride_24 && saw_gen &&
                               saw_motion_eval_floor && saw_time_buf_to_motion_eval &&
@@ -1590,20 +1603,20 @@ int main(int argc, char **argv) {
                 }
 
                 /* Fail-closed: rt_sidecar_slot >= 31 rejected */
-                GmAirLoweringOptions bad_slot;
+                NmAirLoweringOptions bad_slot;
                 bad_slot.rt_enable_sidecar_curves_motion = true;
                 bad_slot.rt_sidecar_slot = 31u;
-                GmAirNirOutput bout = lower_air_to_nir(copts, *mod, *ep_motion_sc, bad_slot);
-                check(bout.status == GM_AIR_ERR_BUDGET_EXCEEDED && !bout.nir,
+                NmAirNirOutput bout = lower_air_to_nir(copts, *mod, *ep_motion_sc, bad_slot);
+                check(bout.status == NM_AIR_ERR_BUDGET_EXCEEDED && !bout.nir,
                       (std::string(fam_tag) + ": RT04 sidecar rejects rt_sidecar_slot >= 31").c_str(),
                       bout.error_detail);
 
                 /* Fail-closed: combined curve+motion intersector under sidecar rejected */
-                GmAirLoweringOptions cm_opts;
+                NmAirLoweringOptions cm_opts;
                 cm_opts.rt_enable_sidecar_curves_motion = true;
                 cm_opts.rt_sidecar_slot = 6u;
-                GmAirNirOutput cmout = lower_air_to_nir(copts, *mod, *ep_curve, cm_opts);
-                check(cmout.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && !cmout.nir,
+                NmAirNirOutput cmout = lower_air_to_nir(copts, *mod, *ep_curve, cm_opts);
+                check(cmout.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && !cmout.nir,
                       (std::string(fam_tag) + ": RT04 sidecar rejects combined curve+motion").c_str(),
                       cmout.error_detail);
 
@@ -1611,16 +1624,16 @@ int main(int argc, char **argv) {
                 const AirEntryPointMeta *ep_mot_ift = find_entry(*mod, "rt_motion_sidecar_ift");
                 check(ep_mot_ift != nullptr, (std::string(fam_tag) + ": rt_motion_sidecar_ift entry present").c_str());
                 if (ep_mot_ift) {
-                    GmAirLinkedFunctionTarget tb;
+                    NmAirLinkedFunctionTarget tb;
                     tb.module = mod;
                     tb.entry_name = "ift_aabb_packed_sphere";
-                    GmAirLoweringOptions mi_opts;
+                    NmAirLoweringOptions mi_opts;
                     mi_opts.intersection_function_tables[1u] = {tb};
                     mi_opts.rt_enable_sidecar_curves_motion = true;
                     mi_opts.rt_sidecar_slot = 6u;
                     mi_opts.rt_ift_use_remap_table = true;
-                    GmAirNirOutput miout = lower_air_to_nir(copts, *mod, *ep_mot_ift, mi_opts);
-                    check(miout.status == GM_AIR_OK && miout.nir != nullptr &&
+                    NmAirNirOutput miout = lower_air_to_nir(copts, *mod, *ep_mot_ift, mi_opts);
+                    check(miout.status == NM_AIR_OK && miout.nir != nullptr &&
                               miout.meta.rt_uses_motion && miout.meta.rt_uses_ift,
                           (std::string(fam_tag) + ": RT04 sidecar lowers motion+IFT remap").c_str(),
                           miout.error_detail);
@@ -1641,11 +1654,11 @@ int main(int argc, char **argv) {
                     /* Curve parent segment_id (offset 72) + partial_threadgroups null inst_addr guard */
                     const AirEntryPointMeta *ep_vwg = find_entry(*mod, "rt_var_wg_curve");
                     if (ep_vwg) {
-                        GmAirLoweringOptions vopts;
+                        NmAirLoweringOptions vopts;
                         vopts.dynamic_workgroup_size = true;
                         vopts.rt_enable_sidecar_curves_motion = true;
                         vopts.rt_sidecar_slot = 30u;
-                        GmAirNirOutput vnout = lower_air_to_nir(copts, *mod, *ep_vwg, vopts);
+                        NmAirNirOutput vnout = lower_air_to_nir(copts, *mod, *ep_vwg, vopts);
                         bool saw_seg_id_off72 = false;
                         if (vnout.nir) {
                             nir_foreach_function_impl (impl, vnout.nir) {
@@ -1661,7 +1674,7 @@ int main(int argc, char **argv) {
                                 }
                             }
                         }
-                        check(vnout.status == GM_AIR_OK && vnout.nir != nullptr && saw_seg_id_off72,
+                        check(vnout.status == NM_AIR_OK && vnout.nir != nullptr && saw_seg_id_off72,
                               (std::string(fam_tag) + ": curve sidecar loads parent segment_id @ offset 72").c_str(),
                               vnout.error_detail);
                         if (vnout.nir) {
@@ -1685,15 +1698,15 @@ int main(int argc, char **argv) {
 
                         /* Regression guard: partial_threadgroups=true + local_size_override=(64,1,1) on an RT
                          * shader MUST NOT rewrite workgroup_size to (256,1,1) while uses_grid_tiles is false. */
-                        GmAirLoweringOptions popts;
+                        NmAirLoweringOptions popts;
                         popts.partial_threadgroups = true;
                         popts.local_size_override[0] = 64u;
                         popts.local_size_override[1] = 1u;
                         popts.local_size_override[2] = 1u;
                         popts.rt_enable_sidecar_curves_motion = true;
                         popts.rt_sidecar_slot = 30u;
-                        GmAirNirOutput pnout = lower_air_to_nir(copts, *mod, *ep_vwg, popts);
-                        check(pnout.status == GM_AIR_OK && pnout.nir != nullptr &&
+                        NmAirNirOutput pnout = lower_air_to_nir(copts, *mod, *ep_vwg, popts);
+                        check(pnout.status == NM_AIR_OK && pnout.nir != nullptr &&
                                   !pnout.meta.uses_grid_tiles && pnout.meta.local_size[0] == 64u &&
                                   pnout.nir->info.workgroup_size[0] == 64u,
                               (std::string(fam_tag) + ": partial_tg RT shader preserves local_size=64 (never rewrites to 256 without grid_tiles)")
@@ -1716,10 +1729,10 @@ int main(int argc, char **argv) {
                     const AirEntryPointMeta *ep_mprim = find_entry(*mod, "rt_air_intersect_motion_prim");
                     check(ep_mprim != nullptr, (std::string(fam_tag) + ": rt_air_intersect_motion_prim present").c_str());
                     if (ep_mprim) {
-                        GmAirLoweringOptions mopts;
+                        NmAirLoweringOptions mopts;
                         mopts.rt_enable_sidecar_curves_motion = true;
                         mopts.rt_sidecar_slot = 30u;
-                        GmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mprim, mopts);
+                        NmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mprim, mopts);
                         bool saw_rtmg = false, saw_floor = false;
                         if (mnout.nir) {
                             nir_foreach_function_impl (impl, mnout.nir) {
@@ -1728,7 +1741,7 @@ int main(int argc, char **argv) {
                                         if (instr->type == nir_instr_type_load_const) {
                                             auto *lc = nir_instr_as_load_const(instr);
                                             if (lc->def.num_components == 1 && lc->def.bit_size == 32 &&
-                                                lc->value[0].u32 == kGmNativeRtMotionGeomMagic)
+                                                lc->value[0].u32 == kNmNativeRtMotionGeomMagic)
                                                 saw_rtmg = true;
                                         } else if (instr->type == nir_instr_type_alu) {
                                             if (nir_instr_as_alu(instr)->op == nir_op_ffloor)
@@ -1738,7 +1751,7 @@ int main(int argc, char **argv) {
                                 }
                             }
                         }
-                        check(mnout.status == GM_AIR_OK && mnout.nir != nullptr && saw_rtmg && saw_floor &&
+                        check(mnout.status == NM_AIR_OK && mnout.nir != nullptr && saw_rtmg && saw_floor &&
                                   mnout.meta.rt_uses_motion,
                               (std::string(fam_tag) + ": air.intersect.triangle_data.primitive_motion lowers with live motion_time")
                                   .c_str(),
@@ -1760,16 +1773,16 @@ int main(int argc, char **argv) {
                     const AirEntryPointMeta *ep_maabb = find_entry(*mod, "rt_air_intersect_motion_aabb_ift");
                     check(ep_maabb != nullptr, (std::string(fam_tag) + ": rt_air_intersect_motion_aabb_ift present").c_str());
                     if (ep_maabb) {
-                        GmAirLinkedFunctionTarget tb;
+                        NmAirLinkedFunctionTarget tb;
                         tb.module = mod;
                         tb.entry_name = "ift_aabb_packed_sphere";
-                        GmAirLoweringOptions mopts;
+                        NmAirLoweringOptions mopts;
                         mopts.intersection_function_tables[1u] = {tb};
                         mopts.rt_enable_sidecar_curves_motion = true;
                         mopts.rt_sidecar_slot = 30u;
                         mopts.rt_ift_use_remap_table = true;
-                        GmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_maabb, mopts);
-                        check(mnout.status == GM_AIR_OK && mnout.nir != nullptr &&
+                        NmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_maabb, mopts);
+                        check(mnout.status == NM_AIR_OK && mnout.nir != nullptr &&
                                   mnout.meta.rt_uses_motion && mnout.meta.rt_uses_ift,
                               (std::string(fam_tag) + ": air.intersect.instancing.primitive_motion + AABB IFT lowers cleanly")
                                   .c_str(),
@@ -1791,10 +1804,10 @@ int main(int argc, char **argv) {
                     const AirEntryPointMeta *ep_mworld = find_entry(*mod, "rt_air_intersect_motion_world");
                     check(ep_mworld != nullptr, (std::string(fam_tag) + ": rt_air_intersect_motion_world present").c_str());
                     if (ep_mworld) {
-                        GmAirLoweringOptions mopts;
+                        NmAirLoweringOptions mopts;
                         mopts.rt_enable_sidecar_curves_motion = true;
                         mopts.rt_sidecar_slot = 30u;
-                        GmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mworld, mopts);
+                        NmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mworld, mopts);
                         bool saw_rtmt = false, saw_rtmg = false, saw_fsin = false, saw_fcos = false;
                         bool saw_off36 = false, saw_off52 = false;
                         if (mnout.nir) {
@@ -1805,7 +1818,7 @@ int main(int argc, char **argv) {
                                             auto *lc = nir_instr_as_load_const(instr);
                                             if (lc->def.num_components == 1 && lc->def.bit_size == 32) {
                                                 if (lc->value[0].u32 == 0x52544D54u) saw_rtmt = true;
-                                                if (lc->value[0].u32 == kGmNativeRtMotionGeomMagic) saw_rtmg = true;
+                                                if (lc->value[0].u32 == kNmNativeRtMotionGeomMagic) saw_rtmg = true;
                                             } else if (lc->def.num_components == 1 && lc->def.bit_size == 64) {
                                                 if (lc->value[0].u64 == 36ull) saw_off36 = true;
                                                 if (lc->value[0].u64 == 52ull) saw_off52 = true;
@@ -1819,7 +1832,7 @@ int main(int argc, char **argv) {
                                 }
                             }
                         }
-                        check(mnout.status == GM_AIR_OK && mnout.nir != nullptr &&
+                        check(mnout.status == NM_AIR_OK && mnout.nir != nullptr &&
                                   mnout.meta.rt_uses_motion && mnout.meta.ray_query_count == 2u &&
                                   saw_rtmt && saw_rtmg && saw_fsin && saw_fcos &&
                                   saw_off36 && saw_off52,
@@ -1846,11 +1859,11 @@ int main(int argc, char **argv) {
                     const AirEntryPointMeta *ep_mmlas2 = find_entry(*mod, "rt_air_intersect_motion_mlas2");
                     check(ep_mmlas2 != nullptr, (std::string(fam_tag) + ": rt_air_intersect_motion_mlas2 present").c_str());
                     if (ep_mmlas2) {
-                        GmAirLoweringOptions mopts;
+                        NmAirLoweringOptions mopts;
                         mopts.rt_enable_sidecar_curves_motion = true;
                         mopts.rt_sidecar_slot = 30u;
-                        GmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mmlas2, mopts);
-                        check(mnout.status == GM_AIR_OK && mnout.nir != nullptr &&
+                        NmAirNirOutput mnout = lower_air_to_nir(copts, *mod, *ep_mmlas2, mopts);
+                        check(mnout.status == NM_AIR_OK && mnout.nir != nullptr &&
                                   mnout.meta.rt_uses_motion && mnout.meta.rt_uses_multi_level &&
                                   mnout.meta.ray_query_count == 2u,
                               (std::string(fam_tag) + ": Depth-2 motion MLAS lowers with dual-RQ RTMT + MLAS")
@@ -1876,11 +1889,11 @@ int main(int argc, char **argv) {
                 const AirEntryPointMeta *ep_cv_2p = find_entry(*mod, "rt_curve_twophase_param");
                 check(ep_cv_2p != nullptr, (std::string(fam_tag) + ": rt_curve_twophase_param entry present").c_str());
                 if (ep_cv_2p) {
-                    GmAirLoweringOptions tp_opts;
+                    NmAirLoweringOptions tp_opts;
                     tp_opts.rt_enable_sidecar_curves_motion = true;
                     tp_opts.rt_sidecar_slot = 5u;
-                    GmAirNirOutput tpout = lower_air_to_nir(copts, *mod, *ep_cv_2p, tp_opts);
-                    check(tpout.status == GM_AIR_ERR_UNSUPPORTED_INTRINSIC && !tpout.nir,
+                    NmAirNirOutput tpout = lower_air_to_nir(copts, *mod, *ep_cv_2p, tp_opts);
+                    check(tpout.status == NM_AIR_ERR_UNSUPPORTED_INTRINSIC && !tpout.nir,
                           (std::string(fam_tag) + ": RT04 sidecar rejects two-phase get_curve_parameter without store").c_str(),
                           tpout.error_detail);
                 }
@@ -1893,49 +1906,49 @@ int main(int argc, char **argv) {
         struct radeon_info rad_info = {};
         nir_shader_compiler_options nir_opts = {};
         gm_mesa_init_gfx12_target(CHIP_GFX1201, &rad_info, &nir_opts);
-        GmAirCompilerOptions copts;
+        NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
         copts.nir_options = &nir_opts;
 
         /* 7a. Invalid MLAS depth (> 4 or 0) */
         {
-            GmAirLoweringOptions bad;
+            NmAirLoweringOptions bad;
             bad.rt_max_instancing_levels = 5u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, bad);
-            check(nout.status == GM_AIR_ERR_INVALID_ARGUMENT && !nout.nir,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, bad);
+            check(nout.status == NM_AIR_ERR_INVALID_ARGUMENT && !nout.nir,
                   "fail-closed: reject rt_max_instancing_levels=5");
         }
 
         /* 7b. Invalid IFT inline threshold (0 or > 8) */
         {
-            GmAirLoweringOptions bad;
+            NmAirLoweringOptions bad;
             bad.rt_ift_inline_max = 9u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
-            check(nout.status == GM_AIR_ERR_INVALID_ARGUMENT && !nout.nir,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
+            check(nout.status == NM_AIR_ERR_INVALID_ARGUMENT && !nout.nir,
                   "fail-closed: reject rt_ift_inline_max=9");
         }
 
         /* 7c. Unbound 0-slot IFT fails closed */
         {
-            GmAirLoweringOptions bad;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
-            check(nout.status == GM_AIR_ERR_MISSING_LINKED_FUNCTION && !nout.nir,
+            NmAirLoweringOptions bad;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
+            check(nout.status == NM_AIR_ERR_MISSING_LINKED_FUNCTION && !nout.nir,
                   "fail-closed: reject unbound 0-slot IFT");
         }
 
         /* 7d. Excessive IFT slot count (> 65536) fails closed */
         {
-            GmAirLoweringOptions bad;
+            NmAirLoweringOptions bad;
             bad.ift_slot_counts[1u] = 70000u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
-            check(nout.status == GM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift, bad);
+            check(nout.status == NM_AIR_ERR_BUDGET_EXCEEDED && !nout.nir,
                   "fail-closed: reject IFT slot_count > 65536");
         }
 
         /* 7e. Mixing HW LDS stack with allow_multi_level fails closed */
         {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr,
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr,
                   "setup nir for HW+MLAS conflict check");
             gm_gfx12_rt_lower_options ropts;
             ropts.stack_mode = GM_GFX12_RT_STACK_HW_LDS;
@@ -1948,11 +1961,11 @@ int main(int argc, char **argv) {
 
         /* 7f. Requesting HW LDS stack on MLAS rq_load_at_level_amdx shader fails closed */
         {
-            GmAirLoweringOptions lopts;
+            NmAirLoweringOptions lopts;
             lopts.rt_allow_multi_level = true;
             lopts.rt_max_instancing_levels = 2u;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr,
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_mlas, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr,
                   "setup MLAS nir for HW stack rejection check");
             gm_gfx12_rt_lower_options ropts;
             ropts.stack_mode = GM_GFX12_RT_STACK_HW_LDS;
@@ -1965,9 +1978,9 @@ int main(int argc, char **argv) {
 
         /* 7g. HW LDS stack fails closed when LDS budget / 16384-dword GFX12 base exceeded */
         {
-            GmAirLoweringOptions lopts;
-            GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
-            check(nout.status == GM_AIR_OK && nout.nir != nullptr,
+            NmAirLoweringOptions lopts;
+            NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_tri, lopts);
+            check(nout.status == NM_AIR_OK && nout.nir != nullptr,
                   "setup nir for HW LDS overflow check");
             nout.nir->info.shared_size = 64000u; /* leaves < 4096B needed for 64*16*4 */
             gm_gfx12_rt_lower_options ropts;
@@ -2311,7 +2324,7 @@ int main(int argc, char **argv) {
                 check(false, (std::string(fam_tag) + ": init target for G3.2").c_str());
                 continue;
             }
-            GmAirCompilerOptions copts;
+            NmAirCompilerOptions copts = gm_mesa_make_amd_air_compiler_options(nullptr);
             copts.nir_options = &nir_opts;
             /* 1. IFT callee declaring air.buffer(location_index=4) resolved via GVFT v2 private table + Stage Table fallback */
             auto ift_mod = std::make_shared<AirModule>();
@@ -2378,13 +2391,13 @@ int main(int argc, char **argv) {
             ift_mod->named_metadata["air.intersection"] = {m_root};
 
             if (ep_ift_remap) {
-                GmAirLinkedFunctionTarget tgt;
+                NmAirLinkedFunctionTarget tgt;
                 tgt.module = ift_mod;
                 tgt.entry_name = "ift_priv_buf_fn";
-                GmAirLoweringOptions ropts;
+                NmAirLoweringOptions ropts;
                 ropts.rt_ift_use_remap_table = true;
                 ropts.intersection_function_tables[1u] = {tgt};
-                GmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap, ropts);
+                NmAirNirOutput nout = lower_air_to_nir(copts, *mod, *ep_ift_remap, ropts);
                 bool saw_gvft_magic = false;
                 bool saw_hdr16 = false;
                 if (nout.nir) {
@@ -2394,17 +2407,17 @@ int main(int argc, char **argv) {
                                 if (instr->type != nir_instr_type_load_const) continue;
                                 auto *lc = nir_instr_as_load_const(instr);
                                 if (lc->def.num_components == 1) {
-                                    if (lc->def.bit_size == 32 && lc->value[0].u32 == kGmNativeVftRemapMagic)
+                                    if (lc->def.bit_size == 32 && lc->value[0].u32 == kNmNativeVftRemapMagic)
                                         saw_gvft_magic = true;
-                                    if ((lc->def.bit_size == 32 && lc->value[0].u32 == kGmNativeVftRemapHeaderBytes) ||
-                                        (lc->def.bit_size == 64 && lc->value[0].u64 == kGmNativeVftRemapHeaderBytes))
+                                    if ((lc->def.bit_size == 32 && lc->value[0].u32 == kNmNativeVftRemapHeaderBytes) ||
+                                        (lc->def.bit_size == 64 && lc->value[0].u64 == kNmNativeVftRemapHeaderBytes))
                                         saw_hdr16 = true;
                                 }
                             }
                         }
                     }
                 }
-                check(nout.status == GM_AIR_OK && nout.nir && saw_gvft_magic && saw_hdr16,
+                check(nout.status == NM_AIR_OK && nout.nir && saw_gvft_magic && saw_hdr16,
                       (std::string(fam_tag) + ": GVFT v2 IFT private buffer slot NIR ('GVFT', hdr=16)").c_str(),
                       nout.error_detail);
                 if (nout.nir) {
@@ -2420,27 +2433,27 @@ int main(int argc, char **argv) {
 
             /* 2. linked_function_groups positive (valid + duplicate + empty group) & negative fail-closed checks */
             if (ep_tri) {
-                GmAirLinkedFunctionTarget lt;
+                NmAirLinkedFunctionTarget lt;
                 lt.module = ift_mod;
                 lt.entry_name = "ift_priv_buf_fn";
-                GmAirLoweringOptions gopts;
+                NmAirLoweringOptions gopts;
                 gopts.linked_functions["ift_priv_buf_fn"] = lt;
                 gopts.linked_function_groups["grp_ok"] = {"ift_priv_buf_fn", "ift_priv_buf_fn"};
                 gopts.linked_function_groups["grp_empty"] = {};
-                GmAirNirOutput gout = lower_air_to_nir(copts, *mod, *ep_tri, gopts);
-                check(gout.status == GM_AIR_OK && gout.nir != nullptr,
+                NmAirNirOutput gout = lower_air_to_nir(copts, *mod, *ep_tri, gopts);
+                check(gout.status == NM_AIR_OK && gout.nir != nullptr,
                       (std::string(fam_tag) + ": linked_function_groups valid+dedup+empty PASS").c_str(),
                       gout.error_detail);
                 if (gout.nir) ralloc_free(gout.nir);
 
-                GmAirLoweringOptions bad_g1;
+                NmAirLoweringOptions bad_g1;
                 bad_g1.linked_function_groups[""] = {};
-                check(lower_air_to_nir(copts, *mod, *ep_tri, bad_g1).status == GM_AIR_ERR_INVALID_ARGUMENT,
+                check(lower_air_to_nir(copts, *mod, *ep_tri, bad_g1).status == NM_AIR_ERR_INVALID_ARGUMENT,
                       (std::string(fam_tag) + ": linked_function_groups rejects empty group name").c_str());
 
-                GmAirLoweringOptions bad_g2;
+                NmAirLoweringOptions bad_g2;
                 bad_g2.linked_function_groups["grp_bad"] = {"missing_cross_lib_fn"};
-                check(lower_air_to_nir(copts, *mod, *ep_tri, bad_g2).status == GM_AIR_ERR_MISSING_LINKED_FUNCTION,
+                check(lower_air_to_nir(copts, *mod, *ep_tri, bad_g2).status == NM_AIR_ERR_MISSING_LINKED_FUNCTION,
                       (std::string(fam_tag) + ": linked_function_groups rejects missing member").c_str());
             }
 
@@ -2463,23 +2476,23 @@ int main(int argc, char **argv) {
                 xf.blocks.push_back(xbb);
                 xmod->functions.push_back(xf);
 
-                GmAirLinkedFunctionTarget xtgt;
+                NmAirLinkedFunctionTarget xtgt;
                 xtgt.module = xmod;
                 xtgt.entry_name = "_Z9xlib_gainf";
-                GmAirStitchGraphDef sg;
+                NmAirStitchGraphDef sg;
                 sg.symbol_name = "xlib_stitch";
-                GmAirStitchNodeDef node;
+                NmAirStitchNodeDef node;
                 node.callee_name = "_Z9xlib_gainf";
                 sg.nodes.push_back(node);
                 sg.output_node_index = 0u;
                 sg.functions["xlib_gain"] = xtgt; /* base-name lookup across library boundary */
 
-                GmAirLoweringOptions sopts;
+                NmAirLoweringOptions sopts;
                 sopts.standalone_stitch_symbol = "xlib_stitch";
                 sopts.stitched_functions["xlib_stitch"] = sg;
                 sopts.linked_function_groups["stitch_grp"] = {"xlib_stitch"};
-                GmAirNirOutput sout = lower_air_to_nir(copts, *mod, *ep_tri, sopts);
-                check(sout.status == GM_AIR_OK && sout.nir != nullptr,
+                NmAirNirOutput sout = lower_air_to_nir(copts, *mod, *ep_tri, sopts);
+                check(sout.status == NM_AIR_OK && sout.nir != nullptr,
                       (std::string(fam_tag) + ": cross-library stitch mangled base-name lookup PASS").c_str(),
                       sout.error_detail);
                 if (sout.nir) ralloc_free(sout.nir);
@@ -2578,19 +2591,19 @@ int main(int argc, char **argv) {
                 ext_mod->values.push_back({ValueKind::Function, 1u, 0u});
                 ext_mod->precompute_type_layouts();
 
-                GmAirLinkedFunctionTarget tgt;
+                NmAirLinkedFunctionTarget tgt;
                 tgt.module = ext_mod;
                 tgt.entry_name = "clampToEdges_v1"; // unmangled entry_name vs _Z15clampToEdges_v1v
 
                 // 4a. specializedName alias in linked_functions["custom_fn"]
                 {
-                    GmAirLoweringOptions lopts;
+                    NmAirLoweringOptions lopts;
                     lopts.local_size_override[0] = 64u;
                     lopts.local_size_override[1] = 1u;
                     lopts.local_size_override[2] = 1u;
                     lopts.linked_functions["custom_fn"] = tgt;
-                    GmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
-                    check(out.status == GM_AIR_OK && out.nir != nullptr,
+                    NmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
+                    check(out.status == NM_AIR_OK && out.nir != nullptr,
                           (std::string(fam_tag) + ": .MTL_VISIBLE_FN_REF via specializedName alias + mangled target PASS").c_str(),
                           out.error_detail);
                     if (out.nir) {
@@ -2606,14 +2619,14 @@ int main(int argc, char **argv) {
 
                 // 4b. Single-member linked_function_groups["custom_fn"] = {"clampToEdges_v1"}
                 {
-                    GmAirLoweringOptions lopts;
+                    NmAirLoweringOptions lopts;
                     lopts.local_size_override[0] = 64u;
                     lopts.local_size_override[1] = 1u;
                     lopts.local_size_override[2] = 1u;
                     lopts.linked_functions["clampToEdges_v1"] = tgt;
                     lopts.linked_function_groups["custom_fn"] = {"clampToEdges_v1"};
-                    GmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
-                    check(out.status == GM_AIR_OK && out.nir != nullptr,
+                    NmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
+                    check(out.status == NM_AIR_OK && out.nir != nullptr,
                           (std::string(fam_tag) + ": .MTL_VISIBLE_FN_REF via single-member linked_function_groups PASS").c_str(),
                           out.error_detail);
                     if (out.nir) {
@@ -2629,11 +2642,11 @@ int main(int argc, char **argv) {
 
                 // 4c. Ambiguous multi-member linked_function_groups must fail closed
                 {
-                    GmAirLoweringOptions lopts;
+                    NmAirLoweringOptions lopts;
                     lopts.linked_functions["clampToEdges_v1"] = tgt;
                     lopts.linked_function_groups["custom_fn"] = {"clampToEdges_v1", "clampToEdges_v1"};
-                    GmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
-                    check(out.status == GM_AIR_ERR_MISSING_LINKED_FUNCTION &&
+                    NmAirNirOutput out = lower_air_to_nir(copts, *caller_mod, caller_mod->entries[0], lopts);
+                    check(out.status == NM_AIR_ERR_MISSING_LINKED_FUNCTION &&
                               out.error_detail.find("ambiguous") != std::string::npos,
                           (std::string(fam_tag) + ": ambiguous multi-member linked_function_groups fails closed").c_str(),
                           out.error_detail);
