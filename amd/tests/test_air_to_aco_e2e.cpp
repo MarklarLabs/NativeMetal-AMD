@@ -853,34 +853,34 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
         return 1;
     }
 
-    const auto *fn = arch.find_function("section1_intrinsics_kernel");
+    const auto *fn = arch.find_function("core_intrinsics_kernel");
     if (!fn || !fn->has_bitcode) {
-        std::fprintf(stderr, "FAIL: %s missing kernel section1_intrinsics_kernel in MTLB\n",
+        std::fprintf(stderr, "FAIL: %s missing kernel core_intrinsics_kernel in MTLB\n",
                      family_name);
         return 1;
     }
 
     nm::air::AirModule mod;
     if (!nm::air::parse_air_bitcode(fn->bitcode_ptr, fn->bitcode_size, mod, err)) {
-        std::fprintf(stderr, "FAIL: parse_air_bitcode(%s/section1_intrinsics_kernel): %s\n",
+        std::fprintf(stderr, "FAIL: parse_air_bitcode(%s/core_intrinsics_kernel): %s\n",
                      family_name, err.c_str());
         return 1;
     }
     if (!nm::air::parse_air_metadata(mod, err)) {
-        std::fprintf(stderr, "FAIL: parse_air_metadata(%s/section1_intrinsics_kernel): %s\n",
+        std::fprintf(stderr, "FAIL: parse_air_metadata(%s/core_intrinsics_kernel): %s\n",
                      family_name, err.c_str());
         return 1;
     }
 
     const nm::air::AirEntryPointMeta *entry = nullptr;
     for (const auto &e : mod.entries) {
-        if (e.func_name == "section1_intrinsics_kernel") {
+        if (e.func_name == "core_intrinsics_kernel") {
             entry = &e;
             break;
         }
     }
     if (!entry) {
-        std::fprintf(stderr, "FAIL: %s missing AirEntryPointMeta for section1_intrinsics_kernel\n",
+        std::fprintf(stderr, "FAIL: %s missing AirEntryPointMeta for core_intrinsics_kernel\n",
                      family_name);
         return 1;
     }
@@ -896,7 +896,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
     lopts.allow_fp16 = true;
     nm::air::NmAirNirOutput lowered = nm::air::lower_air_to_nir(comp_opts, mod, *entry, lopts);
     if (lowered.status != nm::air::NM_AIR_OK || !lowered.nir) {
-        std::fprintf(stderr, "FAIL: lower_air_to_nir(%s/section1_intrinsics_kernel): status=%d err=%s\n",
+        std::fprintf(stderr, "FAIL: lower_air_to_nir(%s/core_intrinsics_kernel): status=%d err=%s\n",
                      family_name, static_cast<int>(lowered.status),
                      lowered.error_detail.c_str());
         return 1;
@@ -908,7 +908,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
 
     StageTableComputeArgs args = make_stage_table_args(rad_info);
     if (!gm_mesa_lower_stage_table_descriptors(nir, &args.ac, args.stage_table_va)) {
-        std::fprintf(stderr, "FAIL: %s/section1_intrinsics_kernel stage table descriptor lowering made no progress\n",
+        std::fprintf(stderr, "FAIL: %s/core_intrinsics_kernel stage table descriptor lowering made no progress\n",
                      family_name);
         ralloc_free(nir);
         return 1;
@@ -925,12 +925,12 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
     ralloc_free(nir);
 
     if (!compiled.ok) {
-        std::fprintf(stderr, "FAIL: %s/section1_intrinsics_kernel ACO compile failed: %s\n",
+        std::fprintf(stderr, "FAIL: %s/core_intrinsics_kernel ACO compile failed: %s\n",
                      family_name, compiled.error.c_str());
         return 1;
     }
     if (compiled.code.empty()) {
-        std::fprintf(stderr, "FAIL: %s/section1_intrinsics_kernel emitted empty ACO code\n",
+        std::fprintf(stderr, "FAIL: %s/core_intrinsics_kernel emitted empty ACO code\n",
                      family_name);
         return 1;
     }
@@ -958,7 +958,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
 
     if (!has_endpgm || !has_mul_hi || !has_cmpswap || !has_quad_swizzle) {
         std::fprintf(stderr,
-                     "FAIL: %s/section1_intrinsics_kernel disasm missing required mnemonic(s): "
+                     "FAIL: %s/core_intrinsics_kernel disasm missing required mnemonic(s): "
                      "endpgm=%d mul_hi=%d cmpswap=%d quad_swizzle=%d\n%s\n",
                      family_name, has_endpgm ? 1 : 0, has_mul_hi ? 1 : 0,
                      has_cmpswap ? 1 : 0, has_quad_swizzle ? 1 : 0, dasm.c_str());
@@ -2519,7 +2519,7 @@ int main(int argc, char **argv) {
         }
 
         const std::vector<uint8_t> section1_mtlb_bytes = build_mtlb_archive(
-            {"section1_intrinsics_kernel"}, raw_section1_bc);
+            {"core_intrinsics_kernel"}, raw_section1_bc);
 
         glsl_type_singleton_init_or_ref();
         int rc = 0;

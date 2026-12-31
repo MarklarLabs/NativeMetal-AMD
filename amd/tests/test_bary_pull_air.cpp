@@ -459,7 +459,7 @@ int main(int argc, char **argv) {
         const size_t slash = bc_path.find_last_of('/');
         if (slash != std::string::npos) dir = bc_path.substr(0, slash + 1);
         std::vector<uint8_t> mesh_bc;
-        check(read_file_bytes(dir + "air_m4a_mesh_tess_tile.bc", mesh_bc),
+        check(read_file_bytes(dir + "air_mesh_tess_tile.bc", mesh_bc),
               "load mesh fixture bitcode");
         if (!mesh_bc.empty()) {
             AirModule mesh_mod;

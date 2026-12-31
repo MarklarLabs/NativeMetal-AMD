@@ -2125,7 +2125,7 @@ main(int argc, char **argv)
    }
    test_mpp("fixtures/air_mpp_matmul.bc", true);
    test_tensor_abi();
-   std::string bc_path = "fixtures/air_m3_ai_wmma_mtl4.bc";
+   std::string bc_path = "fixtures/air_wmma_tensor_mtl4.bc";
    for (int i = 1; i + 1 < argc; ++i) {
       if (std::strcmp(argv[i], "--bc") == 0)
          bc_path = argv[++i];

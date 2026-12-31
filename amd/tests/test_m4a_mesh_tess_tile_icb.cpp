@@ -652,7 +652,7 @@ void check_tess_stage_in(enum radeon_family fam, const struct radeon_info &rad_i
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string bc_path = "fixtures/air_m4a_mesh_tess_tile.bc";
+    std::string bc_path = "fixtures/air_mesh_tess_tile.bc";
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--bc") == 0)
             bc_path = argv[i + 1];

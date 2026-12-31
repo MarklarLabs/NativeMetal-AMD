@@ -228,7 +228,7 @@ nir_shader *make_rt_task_nir(const nir_shader_compiler_options *nir_opts) {
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string bc_path = "fixtures/air_m4b_rt.bc";
+    std::string bc_path = "fixtures/air_raytracing.bc";
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--bc") == 0) bc_path = argv[i + 1];
     }
