@@ -2655,6 +2655,6 @@ int main(int argc, char **argv) {
         }
     }
 
-    std::printf("\n=== M4b RT Compiler Suite Summary: %d PASS, %d FAIL ===\n", g_pass, g_fail);
+    std::printf("\n=== RT Compiler Suite Summary: %d PASS, %d FAIL ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

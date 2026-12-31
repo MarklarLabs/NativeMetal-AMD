@@ -2148,15 +2148,15 @@ main(int argc, char **argv)
       return 1;
    }
 
-   std::printf("=== M3 AIR -> NIR -> ACO Suite (GFX1200 + GFX1201) ===\n");
+   std::printf("=== AI / WMMA / MTL4 AIR -> NIR -> ACO Suite (GFX1200 + GFX1201) ===\n");
    test_air_kernels_for_family(CHIP_GFX1200, "gfx1200", mod, mod.entries);
    test_air_kernels_for_family(CHIP_GFX1201, "gfx1201", mod, mod.entries);
 
-   std::printf("=== M3 Pure nir_builder + nir_serialize Round-Trip Suite ===\n");
+   std::printf("=== Pure nir_builder + nir_serialize Round-Trip Suite ===\n");
    test_class_ab_builders(CHIP_GFX1200, "gfx1200");
    test_class_ab_builders(CHIP_GFX1201, "gfx1201");
 
-   std::printf("=== M3 GFX12 ds_read_b128 Coalescing Safety Suite ===\n");
+   std::printf("=== GFX12 ds_read_b128 Coalescing Safety Suite ===\n");
    test_wmma_coalesce_switch();
    test_lds_read_b128_coalesce_safety(CHIP_GFX1200, "gfx1200");
    test_lds_read_b128_coalesce_safety(CHIP_GFX1201, "gfx1201");

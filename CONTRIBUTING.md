@@ -33,7 +33,7 @@ make -C amd/tests -j"$(nproc)" CXX=clang++ \
   MESA_BUILD_RELEASE=/path/to/mesa-build/release \
   abi-debug abi-release e2e-debug e2e-release features-debug features-release \
   graphics-debug graphics-release ai-wmma-debug ai-wmma-release \
-  m4a-debug m4a-release m4b-debug m4b-release bary-debug bary-release
+  mesh-tess-tile-debug mesh-tess-tile-release rt-debug rt-release bary-debug bary-release
 ```
 
 On NixOS, wrap builds in `nix-shell -p clang gnumake python3 llvm libdrm libelf zstd zlib` with `NIX_HARDENING_ENABLE=""` for `-O0` Debug targets.

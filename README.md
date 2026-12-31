@@ -37,7 +37,7 @@ make -C amd/tests -j"$(nproc)" CXX=clang++ \
   MESA_BUILD_RELEASE=/path/to/mesa-build/release \
   abi-debug abi-release e2e-debug e2e-release features-debug features-release \
   graphics-debug graphics-release ai-wmma-debug ai-wmma-release \
-  m4a-debug m4a-release m4b-debug m4b-release bary-debug bary-release
+  mesh-tess-tile-debug mesh-tess-tile-release rt-debug rt-release bary-debug bary-release
 ```
 
 ## Governance & Security

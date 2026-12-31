@@ -836,9 +836,9 @@ static int run_air_e2e_for_family(const std::vector<uint8_t> &mtlb_bytes,
     return 0;
 }
 
-static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_bytes,
-                                              enum radeon_family family,
-                                              const char *family_name) {
+static int run_core_intrinsics_for_family(const std::vector<uint8_t> &mtlb_bytes,
+                                          enum radeon_family family,
+                                          const char *family_name) {
     struct radeon_info rad_info = {};
     nir_shader_compiler_options nir_opts = {};
     if (!gm_mesa_init_gfx12_target(family, &rad_info, &nir_opts)) {
@@ -904,7 +904,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
 
     nir_shader *nir = lowered.nir;
     gm_mesa_cleanup_air_nir(nir);
-    nir_validate_shader(nir, "test_air_to_aco_e2e: section1 post-air-cleanup");
+    nir_validate_shader(nir, "test_air_to_aco_e2e: core_intrinsics post-air-cleanup");
 
     StageTableComputeArgs args = make_stage_table_args(rad_info);
     if (!gm_mesa_lower_stage_table_descriptors(nir, &args.ac, args.stage_table_va)) {
@@ -913,7 +913,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
         ralloc_free(nir);
         return 1;
     }
-    nir_validate_shader(nir, "test_air_to_aco_e2e: section1 post-stage-table");
+    nir_validate_shader(nir, "test_air_to_aco_e2e: core_intrinsics post-stage-table");
 
     gm_aco_compute_compile_options copts;
     copts.family = family;
@@ -946,7 +946,7 @@ static int run_section1_intrinsics_for_family(const std::vector<uint8_t> &mtlb_b
     const bool has_shuffle = dasm.find("shuffle") != std::string::npos;
     const bool has_quad_swizzle = has_permlane || has_bpermute || has_shuffle;
 
-    std::printf("PASS [SECTION1 AIR->NIR->ACO %s]: wave=%u vgpr=%u sgpr=%u lds=%u scratch=%u "
+    std::printf("PASS [CORE_INTRINSICS AIR->NIR->ACO %s]: wave=%u vgpr=%u sgpr=%u lds=%u scratch=%u "
                 "code_dw=%zu endpgm=%d mul_hi=%d cmpswap=%d log=%d sqrt=%d permlane=%d "
                 "bpermute=%d shuffle=%d quad_swizzle=%d\n",
                 family_name, compiled.wave_size, compiled.config.num_vgprs,
@@ -2501,36 +2501,36 @@ int main(int argc, char **argv) {
     if (test_air_constant_contracts() != 0) return 1;
     if (test_bfloat_rte_conversion() != 0) return 1;
     std::string bc_path = "fixtures/air_e2e_kernels.bc";
-    std::string section1_bc_path;
+    std::string core_intrinsics_bc_path;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--bc") == 0 && i + 1 < argc) {
             bc_path = argv[++i];
-        } else if (std::strcmp(argv[i], "--section1-bc") == 0 && i + 1 < argc) {
-            section1_bc_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--core-intrinsics-bc") == 0 && i + 1 < argc) {
+            core_intrinsics_bc_path = argv[++i];
         }
     }
 
-    if (!section1_bc_path.empty()) {
-        std::vector<uint8_t> raw_section1_bc;
-        if (!read_file_bytes(section1_bc_path, raw_section1_bc)) {
-            std::fprintf(stderr, "FAIL: unable to read AIR section1 intrinsics bitcode fixture: %s\n",
-                         section1_bc_path.c_str());
+    if (!core_intrinsics_bc_path.empty()) {
+        std::vector<uint8_t> raw_core_intrinsics_bc;
+        if (!read_file_bytes(core_intrinsics_bc_path, raw_core_intrinsics_bc)) {
+            std::fprintf(stderr, "FAIL: unable to read AIR core intrinsics bitcode fixture: %s\n",
+                         core_intrinsics_bc_path.c_str());
             return 1;
         }
 
-        const std::vector<uint8_t> section1_mtlb_bytes = build_mtlb_archive(
-            {"core_intrinsics_kernel"}, raw_section1_bc);
+        const std::vector<uint8_t> core_intrinsics_mtlb_bytes = build_mtlb_archive(
+            {"core_intrinsics_kernel"}, raw_core_intrinsics_bc);
 
         glsl_type_singleton_init_or_ref();
         int rc = 0;
-        if (run_section1_intrinsics_for_family(section1_mtlb_bytes, CHIP_GFX1200, "gfx1200") != 0)
+        if (run_core_intrinsics_for_family(core_intrinsics_mtlb_bytes, CHIP_GFX1200, "gfx1200") != 0)
             rc = 1;
-        if (run_section1_intrinsics_for_family(section1_mtlb_bytes, CHIP_GFX1201, "gfx1201") != 0)
+        if (run_core_intrinsics_for_family(core_intrinsics_mtlb_bytes, CHIP_GFX1201, "gfx1201") != 0)
             rc = 1;
         glsl_type_singleton_decref();
 
         if (rc == 0)
-            std::printf("ALL SECTION-1 INTRINSICS AIR->NIR->ACO GFX1200/GFX1201 TESTS PASSED!\n");
+            std::printf("ALL CORE INTRINSICS AIR->NIR->ACO GFX1200/GFX1201 TESTS PASSED!\n");
         return rc;
     }
 

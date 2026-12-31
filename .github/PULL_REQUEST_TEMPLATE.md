@@ -15,8 +15,8 @@
   - `features-debug` / `features-release`
   - `graphics-debug` / `graphics-release`
   - `ai-wmma-debug` / `ai-wmma-release`
-  - `m4a-debug` / `m4a-release`
-  - `m4b-debug` / `m4b-release`
+  - `mesh-tess-tile-debug` / `mesh-tess-tile-release`
+  - `rt-debug` / `rt-release`
   - `bary-debug` / `bary-release`
 - [ ] Recorded new bugfix invariants in `amd/docs/INVARIANTS.md` alongside a focused regression test in `amd/tests/`
 
